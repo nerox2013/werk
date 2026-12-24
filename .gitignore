@@ -1,0 +1,46 @@
+# Rust / Cargo
+target/
+**/target/
+Cargo.lock
+**/*.rs.bk
+*.pdb
+
+# Node / Frontend
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Tauri build artifacts
+src-tauri/target/
+src-tauri/gen/schemas/
+*.exe
+*.msi
+*.nsis
+*.AppImage
+*.dmg
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs & Temp
+*.log
+tmp/
+temp/
+*.tmp
