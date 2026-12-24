@@ -19,7 +19,7 @@
 
 ## Downloads (v0.3.0)
 
-Grab the latest Windows binaries from the [Releases](https://github.com/charles3jj77-ai/werk/releases) page:
+Grab the latest Windows binaries from the [Releases](https://github.com/nerox2013/werk/releases) page:
 
 - **Installer (NSIS x64)**: `Werk_0.3.0_x64-setup.exe`
 - **Portable (x64)**: `Werk_0.3.0_x64-portable.zip`
