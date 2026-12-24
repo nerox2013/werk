@@ -1,15 +1,28 @@
 [package]
 name = "werk"
-version = "0.1.0"
-description = "Werk — Industrial desktop multi-tools utility (including Drivr)"
+version = "0.2.0"
+description = "Werk — Industrial Windows multi-tools utility (Drivr, Apps, Clean, Boot, Réseau)"
 edition = "2021"
 
 [lib]
 name = "werk_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
 [dependencies]
-# Tauri v2 dependencies will be added when frontend & capabilities are scaffolded.
-# tauri = { version = "2", features = [] }
-# serde = { version = "1", features = ["derive"] }
-# serde_json = "1"
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rayon = "1"
+walkdir = "2"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
