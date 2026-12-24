@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WERK — Drivr</title>
+  <style>
+    :root {
+      --bg: #111214;
+      --surface: #16181b;
+      --surface-2: #1c1f23;
+      --surface-hover: #22262c;
+      --border: #2a2e35;
+      --border-strong: #3a404a;
+      --text: #e6e8ec;
+      --text-muted: #8b929e;
+      --text-dim: #5e6572;
+      --accent: #ff5a1f;
+      --accent-hover: #e64d16;
+      --accent-soft: #2a1913;
+      --ok: #3fb950;
+      --warn: #d29922;
+      --err: #f85149;
+      --info: #58a6ff;
+      --rail-w: 52px;
+      --inspector-w: 340px;
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.4;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: var(--rail-w) minmax(0, 1fr) var(--inspector-w);
+      height: 100vh;
+      width: 100vw;
+      background: var(--bg);
+    }
+
+    /* 52px Side Rail */
+    .rail {
+      background: #0d0e10;
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 10px 0;
+      justify-content: space-between;
+      user-select: none;
+    }
+
+    .rail-group {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .brand {
+      width: 32px;
+      height: 32px;
+      background: var(--accent);
+      color: #0d0e10;
+      font-family: var(--font-mono);
+      font-weight: 800;
+      font-size: 14px;
+      display: grid;
+      place-items: center;
+      margin-bottom: 10px;
+      letter-spacing: -0.5px;
+    }
+
+    .rail-btn {
+      position: relative;
+      width: 100%;
+      height: 40px;
+      background: transparent;
+      border: 0;
+      color: var(--text-muted);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background 0.1s, color 0.1s;
+    }
+
+    .rail-btn:hover {
+      background: var(--surface-2);
+      color: var(--text);
+    }
+
+    .rail-btn.active {
+      color: var(--text);
+      background: var(--surface-2);
+    }
+
+    .rail-btn.active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--accent);
+    }
+
+    .rail-btn svg {
+      width: 18px;
+      height: 18px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.75;
+    }
+
+    /* Center Master Workspace */
+    .main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      height: 100vh;
+      background: var(--bg);
+    }
+
+    .topbar {
+      height: 48px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .title-block {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .title-block h1 {
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      font-family: var(--font-mono);
+    }
+
+    .badge {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      padding: 2px 6px;
+      border: 1px solid var(--border-strong);
+      color: var(--text-muted);
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .badge.sim {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      height: 28px;
+      padding: 0 10px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .btn:hover { background: var(--surface-hover); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #0d0e10;
+      font-weight: 700;
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    /* Progress bar for scan */
+    .scan-bar {
+      height: 2px;
+      background: var(--border);
+      width: 100%;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+
+    .scan-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.15s linear;
+    }
+
+    /* KPI Strip */
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+
+    .kpi {
+      padding: 10px 16px;
+      border-right: 1px solid var(--border);
+    }
+
+    .kpi:last-child { border-right: 0; }
+
+    .kpi-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .kpi-val {
+      font-family: var(--font-mono);
+      font-size: 18px;
+      font-weight: 600;
+      margin-top: 2px;
+    }
+
+    .kpi-val.accent { color: var(--accent); }
+    .kpi-val.warn { color: var(--warn); }
+    .kpi-val.err { color: var(--err); }
+
+    /* Toolbar / Filter */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .filters {
+      display: flex;
+      gap: 4px;
+    }
+
+    .filter-btn {
+      height: 24px;
+      padding: 0 8px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .filter-btn:hover { color: var(--text); }
+    .filter-btn.active {
+      border-color: var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text);
+    }
+
+    .search {
+      height: 26px;
+      width: 220px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0 8px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      outline: none;
+    }
+
+    .search:focus { border-color: var(--accent); }
+
+    /* Dense Master Table */
+    .table-wrap {
+      flex: 1;
+      overflow-y: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+
+    thead th {
+      position: sticky;
+      top: 0;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      padding: 7px 12px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      z-index: 2;
+    }
+
+    tbody tr {
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+    }
+
+    tbody tr:hover { background: var(--surface-2); }
+    tbody tr.selected {
+      background: #1f2228;
+      box-shadow: inset 2px 0 0 var(--accent);
+    }
+
+    tbody td {
+      padding: 9px 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 12.5px;
+    }
+
+    .mono { font-family: var(--font-mono); font-size: 11.5px; }
+    .muted { color: var(--text-muted); }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      padding: 2px 6px;
+      border: 1px solid var(--border-strong);
+      text-transform: uppercase;
+    }
+
+    .status-dot { width: 6px; height: 6px; background: currentColor; }
+    .st-OK { color: var(--ok); border-color: #264c2d; }
+    .st-UPDATE { color: var(--accent); border-color: #5c2a17; background: var(--accent-soft); }
+    .st-WARNING { color: var(--warn); border-color: #574115; }
+    .st-MISSING { color: var(--err); border-color: #5c2120; }
+
+    .usb-tag {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      padding: 1px 4px;
+      border: 1px solid var(--info);
+      color: var(--info);
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+
+    /* Footer Status Bar */
+    .statusbar {
+      height: 26px;
+      border-top: 1px solid var(--border);
+      background: #0d0e10;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--text-dim);
+      flex-shrink: 0;
+    }
+
+    /* Fixed Right Inspector */
+    .inspector {
+      border-left: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow-y: auto;
+    }
+
+    .insp-header {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .insp-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+    }
+
+    .insp-body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      flex: 1;
+    }
+
+    .insp-name {
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.3;
+    }
+
+    .insp-sub {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    .kv-list {
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .kv-row {
+      display: grid;
+      grid-template-columns: 110px 1fr;
+      border-bottom: 1px solid var(--border);
+      padding: 7px 10px;
+      gap: 8px;
+      font-size: 11.5px;
+    }
+
+    .kv-row:last-child { border-bottom: 0; }
+    .kv-k { color: var(--text-dim); font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; }
+    .kv-v { font-family: var(--font-mono); word-break: break-all; }
+
+    .note-box {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      padding: 10px;
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    .insp-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .insp-actions .btn { width: 100%; justify-content: center; height: 32px; }
+
+    /* Placeholder for other modules */
+    .placeholder {
+      flex: 1;
+      display: grid;
+      place-items: center;
+      color: var(--text-dim);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      text-align: center;
+      padding: 40px;
+    }
+
+    /* Settings Drawer */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      display: none;
+      z-index: 40;
+    }
+
+    .drawer-backdrop.open { display: block; }
+
+    .drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: 360px;
+      height: 100vh;
+      background: var(--surface);
+      border-left: 1px solid var(--border-strong);
+      transform: translateX(100%);
+      transition: transform 0.16s ease-out;
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .drawer.open { transform: translateX(0); }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      gap: 12px;
+    }
+
+    .setting-label { font-size: 12.5px; font-weight: 500; }
+    .setting-desc { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+
+    .toggle {
+      appearance: none;
+      width: 34px;
+      height: 18px;
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      position: relative;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .toggle::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 12px;
+      height: 12px;
+      background: var(--text-muted);
+      transition: transform 0.12s, background 0.12s;
+    }
+
+    .toggle:checked { border-color: var(--accent); background: var(--accent-soft); }
+    .toggle:checked::after { transform: translateX(16px); background: var(--accent); }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 36px;
+      left: 68px;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      border-left: 3px solid var(--accent);
+      padding: 8px 12px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text);
+      display: none;
+      z-index: 60;
+    }
+
+    .toast.show { display: block; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- 52px Side Rail -->
+    <aside class="rail">
+      <div class="rail-group">
+        <div class="brand" title="WERK">W</div>
+        <button class="rail-btn active" data-module="drivr" title="Drivr — Pilotes">
+          <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+        </button>
+        <button class="rail-btn" data-module="apps" title="Apps">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        </button>
+        <button class="rail-btn" data-module="cleaner" title="Cleaner">
+          <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+        </button>
+        <button class="rail-btn" data-module="startup" title="Startup">
+          <svg viewBox="0 0 24 24"><path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
+        </button>
+        <button class="rail-btn" data-module="network" title="Network">
+          <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="6"/><rect x="16" y="16" width="6" height="6"/><rect x="2" y="16" width="6" height="6"/><path d="M5 16v-4h14v4M12 8v4"/></svg>
+        </button>
+      </div>
+      <div class="rail-group">
+        <button class="rail-btn" id="openSettings" title="Paramètres">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Center Master View -->
+    <main class="main">
+      <header class="topbar">
+        <div class="title-block">
+          <h1 id="moduleTitle">DRIVR</h1>
+          <span class="badge sim" id="modeBadge">SIMULATION LINUX</span>
+        </div>
+        <div class="actions" id="drivrActions">
+          <button class="btn" id="hotplugBtn">+ Simuler USB Hot-Plug</button>
+          <button class="btn btn-primary" id="scanBtn">Auto-Scan</button>
+        </div>
+      </header>
+      <div class="scan-bar"><div class="scan-bar-fill" id="scanBar"></div></div>
+
+      <section id="drivrView" style="display:flex;flex-direction:column;flex:1;min-height:0;">
+        <div class="kpi-strip">
+          <div class="kpi"><div class="kpi-label">Périphériques</div><div class="kpi-val" id="kpiTotal">0</div></div>
+          <div class="kpi"><div class="kpi-label">Mises à jour</div><div class="kpi-val accent" id="kpiUpdates">0</div></div>
+          <div class="kpi"><div class="kpi-label">Alertes</div><div class="kpi-val warn" id="kpiWarnings">0</div></div>
+          <div class="kpi"><div class="kpi-label">Manquants</div><div class="kpi-val err" id="kpiMissing">0</div></div>
+        </div>
+
+        <div class="toolbar">
+          <div class="filters">
+            <button class="filter-btn active" data-filter="ALL">TOUS</button>
+            <button class="filter-btn" data-filter="UPDATE">MAJ</button>
+            <button class="filter-btn" data-filter="WARNING">ALERTES</button>
+            <button class="filter-btn" data-filter="MISSING">MANQUANTS</button>
+            <button class="filter-btn" data-filter="OK">OK</button>
+          </div>
+          <input class="search" id="searchInput" type="text" placeholder="Filtrer nom, vendeur, HW ID..." />
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:36%;">Périphérique</th>
+                <th style="width:14%;">Catégorie</th>
+                <th style="width:17%;">Version</th>
+                <th style="width:17%;">Disponible</th>
+                <th style="width:16%;">Statut</th>
+              </tr>
+            </thead>
+            <tbody id="deviceRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="otherView" class="placeholder" style="display:none;"></section>
+
+      <footer class="statusbar">
+        <span id="statusLeft">WERK v0.1.0 · Ready</span>
+        <span id="statusRight">target: x86_64-unknown-linux-gnu (sim)</span>
+      </footer>
+    </main>
+
+    <!-- Fixed Right Inspector -->
+    <aside class="inspector">
+      <div class="insp-header">
+        <span class="insp-title">Inspecteur</span>
+        <span class="badge" id="inspId">—</span>
+      </div>
+      <div class="insp-body" id="inspectorBody"></div>
+    </aside>
+  </div>
+
+  <!-- Settings Drawer -->
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="drawer" id="settingsDrawer">
+    <div class="insp-header">
+      <span class="insp-title">Paramètres</span>
+      <button class="btn" id="closeSettings">Fermer</button>
+    </div>
+    <div class="setting-row">
+      <div>
+        <div class="setting-label">Auto-scan au démarrage</div>
+        <div class="setting-desc">Analyse automatique de l'inventaire à l'ouverture de Drivr.</div>
+      </div>
+      <input type="checkbox" class="toggle" id="setAutoScan" checked />
+    </div>
+    <div class="setting-row">
+      <div>
+        <div class="setting-label">Mode simulation Linux</div>
+        <div class="setting-desc">Utilise le jeu de données matériel simulé hors Windows.</div>
+      </div>
+      <input type="checkbox" class="toggle" id="setSimMode" checked />
+    </div>
+    <div class="setting-row">
+      <div>
+        <div class="setting-label">Vérification WHQL stricte</div>
+        <div class="setting-desc">Bloquer les pilotes non signés lors des installations.</div>
+      </div>
+      <input type="checkbox" class="toggle" id="setWhql" checked />
+    </div>
+    <div class="setting-row">
+      <div>
+        <div class="setting-label">Point de restauration</div>
+        <div class="setting-desc">Créer un snapshot avant toute mise à jour pilote.</div>
+      </div>
+      <input type="checkbox" class="toggle" id="setRestore" checked />
+    </div>
+    <div class="setting-row">
+      <div>
+        <div class="setting-label">Alertes Hot-Plug USB</div>
+        <div class="setting-desc">Notifier l'insertion/retrait de périphériques USB.</div>
+      </div>
+      <input type="checkbox" class="toggle" id="setHotplugNotify" checked />
+    </div>
+  </aside>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const BASE_DEVICES = [
+      { id: "gpu-rtx4070", name: "NVIDIA GeForce RTX 4070", category: "Affichage", vendor: "NVIDIA", hwId: "PCI\\VEN_10DE&DEV_2786", version: "32.0.15.6636", available: "32.0.15.7216", date: "2026-11-18", signer: "Microsoft WHQL", inf: "oem42.inf", status: "UPDATE", usb: false, bus: "PCIe 4.0 x16 · Slot 1", notes: "Correctifs de stabilité Vulkan et profil énergétique optimisé." },
+      { id: "net-i226v", name: "Intel Ethernet Controller I226-V", category: "Réseau", vendor: "Intel", hwId: "PCI\\VEN_8086&DEV_125C", version: "2.1.4.3", available: null, date: "2026-09-04", signer: "Intel Corporation", inf: "e2fn.inf", status: "OK", usb: false, bus: "PCIe 3.0 x1 · Onboard", notes: "Lien 2.5 Gbps actif. Aucune perte de trames." },
+      { id: "aud-alc1220", name: "Realtek High Definition Audio (ALC1220)", category: "Audio", vendor: "Realtek", hwId: "HDAUDIO\\FUNC_01&VEN_10EC&DEV_1220", version: "6.0.9682.1", available: "6.0.9715.1", date: "2026-06-12", signer: "Realtek Semiconductor", inf: "hdxrt.inf", status: "WARNING", usb: false, bus: "HD Audio Bus · Intégré", notes: "Latence DPC occasionnelle détectée en mode 48kHz exclusif." },
+      { id: "sto-nvme-990", name: "Samsung NVMe SSD Controller (990 Pro)", category: "Stockage", vendor: "Samsung", hwId: "PCI\\VEN_144D&DEV_A80C", version: "1.4.0.0", available: null, date: "2026-08-21", signer: "Microsoft WHQL", inf: "stornvme.inf", status: "OK", usb: false, bus: "M.2_1 · PCIe 4.0 x4", notes: "Mode TRIM actif. Température nominale 39°C." },
+      { id: "chip-amd-smbus", name: "AMD SMBus / Chipset B650", category: "Chipset", vendor: "AMD", hwId: "PCI\\VEN_1022&DEV_790B", version: "—", available: "6.10.17.152", date: "—", signer: "Non signé / Absent", inf: "missing", status: "MISSING", usb: false, bus: "PCI Bus 0 · Device 20", notes: "Pilote chipset manquant : gestion fine des états d'alimentation indisponible." }
+    ];
+
+    const USB_HOTPLUG_DEVICE = {
+      id: "usb-ftdi-232r", name: "FTDI FT232R USB UART Adapter", category: "USB / Série", vendor: "FTDI",
+      hwId: "USB\\VID_0403&PID_6001", version: "2.12.36.4", available: "2.12.36.20", date: "2026-04-02",
+      signer: "FTDI Ltd.", inf: "ftdibus.inf", status: "UPDATE", usb: true,
+      bus: "USB 3.2 Root Hub · Port 4", notes: "Périphérique détecté via hot-plug USB simulé."
+    };
+
+    let devices = structuredClone(BASE_DEVICES);
+    let selectedId = devices[0].id;
+    let activeFilter = "ALL";
+    let usbPlugged = false;
+    let simMode = true;
+
+    const $ = (s) => document.querySelector(s);
+
+    function showToast(msg) {
+      const t = $("#toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => t.classList.remove("show"), 2600);
+    }
+
+    function updateKPIs() {
+      $("#kpiTotal").textContent = devices.length;
+      $("#kpiUpdates").textContent = devices.filter(d => d.status === "UPDATE").length;
+      $("#kpiWarnings").textContent = devices.filter(d => d.status === "WARNING").length;
+      $("#kpiMissing").textContent = devices.filter(d => d.status === "MISSING").length;
+    }
+
+    function renderTable() {
+      const q = $("#searchInput").value.trim().toLowerCase();
+      const filtered = devices.filter(d => {
+        if (activeFilter !== "ALL" && d.status !== activeFilter) return false;
+        if (!q) return true;
+        return `${d.name} ${d.vendor} ${d.hwId} ${d.category}`.toLowerCase().includes(q);
+      });
+
+      const tbody = $("#deviceRows");
+      tbody.innerHTML = filtered.map(d => `
+        <tr data-id="${d.id}" class="${d.id === selectedId ? "selected" : ""}">
+          <td>${d.name}${d.usb ? '<span class="usb-tag">USB</span>' : ''}</td>
+          <td class="muted">${d.category}</td>
+          <td class="mono muted">${d.version}</td>
+          <td class="mono">${d.available || "—"}</td>
+          <td><span class="status-pill st-${d.status}"><span class="status-dot"></span>${d.status}</span></td>
+        </tr>
+      `).join("");
+
+      tbody.querySelectorAll("tr").forEach(row => {
+        row.addEventListener("click", () => {
+          selectedId = row.dataset.id;
+          renderTable();
+          renderInspector();
+        });
+      });
+
+      updateKPIs();
+    }
+
+    function renderInspector() {
+      const d = devices.find(x => x.id === selectedId) || devices[0];
+      const body = $("#inspectorBody");
+      if (!d) {
+        $("#inspId").textContent = "—";
+        body.innerHTML = '<div class="muted">Aucun périphérique sélectionné.</div>';
+        return;
+      }
+      $("#inspId").textContent = d.id;
+      const canUpdate = d.status === "UPDATE" || d.status === "MISSING" || d.status === "WARNING";
+      body.innerHTML = `
+        <div>
+          <div class="insp-name">${d.name}</div>
+          <div class="insp-sub">${d.vendor} · ${d.category}</div>
+        </div>
+        <div class="kv-list">
+          <div class="kv-row"><div class="kv-k">Statut</div><div class="kv-v"><span class="status-pill st-${d.status}"><span class="status-dot"></span>${d.status}</span></div></div>
+          <div class="kv-row"><div class="kv-k">HW ID</div><div class="kv-v">${d.hwId}</div></div>
+          <div class="kv-row"><div class="kv-k">Bus</div><div class="kv-v">${d.bus}</div></div>
+          <div class="kv-row"><div class="kv-k">Installé</div><div class="kv-v">${d.version}</div></div>
+          <div class="kv-row"><div class="kv-k">Disponible</div><div class="kv-v">${d.available || "À jour"}</div></div>
+          <div class="kv-row"><div class="kv-k">Date</div><div class="kv-v">${d.date}</div></div>
+          <div class="kv-row"><div class="kv-k">Signature</div><div class="kv-v">${d.signer}</div></div>
+          <div class="kv-row"><div class="kv-k">INF</div><div class="kv-v">${d.inf}</div></div>
+        </div>
+        <div class="note-box">${d.notes}</div>
+        <div class="insp-actions">
+          <button class="btn btn-primary" id="actUpdate" ${canUpdate ? "" : "disabled"}>
+            ${d.status === "MISSING" ? "Installer le pilote" : "Mettre à jour"}
+          </button>
+          <button class="btn" id="actCopy">Copier HW ID</button>
+        </div>
+      `;
+
+      const btnCopy = $("#actCopy");
+      if (btnCopy) btnCopy.addEventListener("click", () => {
+        navigator.clipboard?.writeText(d.hwId).catch(() => {});
+        showToast(`Copié : ${d.hwId}`);
+      });
+
+      const btnUpd = $("#actUpdate");
+      if (btnUpd) btnUpd.addEventListener("click", () => {
+        d.version = d.available || d.version;
+        d.available = null;
+        d.status = "OK";
+        d.signer = "Microsoft WHQL";
+        d.notes = "Pilote mis à jour et vérifié (simulation).";
+        renderTable();
+        renderInspector();
+        showToast(`Pilote mis à jour : ${d.name}`);
+      });
+    }
+
+    function runAutoScan() {
+      const btn = $("#scanBtn");
+      const bar = $("#scanBar");
+      btn.disabled = true;
+      $("#statusLeft").textContent = "Scan matériel en cours...";
+      bar.style.width = "0%";
+      let p = 0;
+      const timer = setInterval(() => {
+        p += 25;
+        bar.style.width = `${p}%`;
+        if (p >= 100) {
+          clearInterval(timer);
+          setTimeout(() => { bar.style.width = "0%"; }, 220);
+          btn.disabled = false;
+          $("#statusLeft").textContent = `WERK v0.1.0 · Dernier scan: ${new Date().toLocaleTimeString("fr-FR")}`;
+          showToast(`Auto-scan terminé (${devices.length} périphériques)`);
+          renderTable();
+          renderInspector();
+        }
+      }, 90);
+    }
+
+    // Events
+    $("#scanBtn").addEventListener("click", runAutoScan);
+
+    $("#hotplugBtn").addEventListener("click", () => {
+      usbPlugged = !usbPlugged;
+      if (usbPlugged) {
+        devices.push(structuredClone(USB_HOTPLUG_DEVICE));
+        selectedId = USB_HOTPLUG_DEVICE.id;
+        $("#hotplugBtn").textContent = "− Retirer USB simulé";
+        if ($("#setHotplugNotify").checked) showToast("USB Hot-Plug : FTDI FT232R connecté");
+      } else {
+        devices = devices.filter(d => d.id !== USB_HOTPLUG_DEVICE.id);
+        if (selectedId === USB_HOTPLUG_DEVICE.id) selectedId = devices[0]?.id;
+        $("#hotplugBtn").textContent = "+ Simuler USB Hot-Plug";
+        if ($("#setHotplugNotify").checked) showToast("USB Hot-Plug : FTDI FT232R déconnecté");
+      }
+      renderTable();
+      renderInspector();
+    });
+
+    document.querySelectorAll(".filter-btn").forEach(b => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll(".filter-btn").forEach(x => x.classList.remove("active"));
+        b.classList.add("active");
+        activeFilter = b.dataset.filter;
+        renderTable();
+      });
+    });
+
+    $("#searchInput").addEventListener("input", renderTable);
+
+    // Side rail module switching
+    document.querySelectorAll(".rail-btn[data-module]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".rail-btn[data-module]").forEach(x => x.classList.remove("active"));
+        btn.classList.add("active");
+        const mod = btn.dataset.module;
+        $("#moduleTitle").textContent = mod.toUpperCase();
+        if (mod === "drivr") {
+          $("#drivrView").style.display = "flex";
+          $("#drivrActions").style.display = "flex";
+          $("#otherView").style.display = "none";
+        } else {
+          $("#drivrView").style.display = "none";
+          $("#drivrActions").style.display = "none";
+          $("#otherView").style.display = "grid";
+          $("#otherView").textContent = `Module ${mod.toUpperCase()} — squelette Rust prêt dans src-tauri/src/modules/${mod}.rs`;
+        }
+      });
+    });
+
+    // Settings Drawer
+    const openDrawer = () => {
+      $("#settingsDrawer").classList.add("open");
+      $("#drawerBackdrop").classList.add("open");
+    };
+    const closeDrawer = () => {
+      $("#settingsDrawer").classList.remove("open");
+      $("#drawerBackdrop").classList.remove("open");
+    };
+    $("#openSettings").addEventListener("click", openDrawer);
+    $("#closeSettings").addEventListener("click", closeDrawer);
+    $("#drawerBackdrop").addEventListener("click", closeDrawer);
+
+    $("#setSimMode").addEventListener("change", (e) => {
+      simMode = e.target.checked;
+      $("#modeBadge").textContent = simMode ? "SIMULATION LINUX" : "MODE NATIF WINDOWS";
+      showToast(simMode ? "Mode simulation Linux activé" : "Mode natif Windows sélectionné");
+    });
+
+    // Init
+    renderTable();
+    renderInspector();
+    if ($("#setAutoScan").checked) runAutoScan();
+  </script>
+</body>
+</html>
