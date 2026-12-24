@@ -1,5 +1,6 @@
-//! Startup & Services module — boot entries, active services, safe toggle.
+//! Startup & Services module — boot entries, active services, safe toggle + audit log.
 
+use crate::modules::audit;
 use serde::{Deserialize, Serialize};
 #[cfg(not(target_os = "windows"))]
 use std::collections::HashMap;
@@ -13,9 +14,9 @@ static SIM_OVERRIDES: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
 pub struct StartupEntry {
     pub id: String,
     pub name: String,
-    pub kind: String, // "Démarrage" | "Service"
+    pub kind: String,
     pub publisher: String,
-    pub impact: String, // "Élevé" | "Moyen" | "Faible"
+    pub impact: String,
     pub enabled: bool,
     pub command: String,
     pub location: String,
@@ -213,8 +214,10 @@ pub fn toggle_startup_entry(entry_id: &str, enable: bool) -> Result<String, Stri
             let mode = if enable { "Automatic" } else { "Disabled" };
             let cmd = format!("Set-Service -Name '{svc_name}' -StartupType {mode}");
             crate::modules::run_powershell_silent(&cmd)?;
+            audit::record("startup", "TOGGLE", svc_name, &format!("StartupType={mode}"), "OK");
             return Ok(format!("Service {svc_name} défini sur {mode}."));
         }
+        audit::record("startup", "TOGGLE", entry_id, &format!("enabled={enable}"), "OK");
         Ok(format!("État de {entry_id} mis à jour ({enable})."))
     }
     #[cfg(not(target_os = "windows"))]
@@ -223,10 +226,9 @@ pub fn toggle_startup_entry(entry_id: &str, enable: bool) -> Result<String, Stri
             let map = guard.get_or_insert_with(HashMap::new);
             map.insert(entry_id.to_string(), enable);
         }
-        Ok(format!(
-            "{entry_id} {} (simulation).",
-            if enable { "activé" } else { "désactivé" }
-        ))
+        let action = if enable { "activé" } else { "désactivé" };
+        audit::record("startup", "TOGGLE", entry_id, action, "OK");
+        Ok(format!("{entry_id} {action} (simulation)."))
     }
 }
 

@@ -1,26 +1,48 @@
-import { api, listenEvent } from "./bridge.js";
+import { api, listenEvent, windowControls } from "./bridge.js";
 
 const $ = (s) => document.querySelector(s);
+
+const MODULE_META = {
+  drivr: { title: "DRIVR", ctx: "Drivr · Pilotes & Périphériques" },
+  apps: { title: "APPS", ctx: "Apps · Gestionnaire winget" },
+  cleaner: { title: "CLEAN", ctx: "Clean · Stockage & Nettoyage" },
+  startup: { title: "BOOT", ctx: "Boot · Démarrage & Services" },
+  network: { title: "RÉSEAU", ctx: "Réseau · DNS, Ports & Latence" },
+  audit: { title: "JOURNAL", ctx: "Journal · Audit & Diagnostic" },
+};
 
 const state = {
   module: "drivr",
   filter: "ALL",
   search: "",
+  sort: { key: null, dir: "asc" },
   selectedId: null,
   flashId: null,
+  loading: false,
+  lastScan: "—",
+  sysInfo: { is_admin: false, os_mode: "linux-simulation", version: "0.3.0" },
   drivr: null,
   apps: null,
   cleaner: null,
   cleanSelected: new Set(["temp-user", "browser-cache", "gpu-shaders", "wu-cache", "recycle-bin"]),
   startup: null,
   network: null,
+  audit: [],
   geminiCache: new Map(),
   settings: {
     apiKey: localStorage.getItem("werk.apiKey") || "",
     model: localStorage.getItem("werk.model") || "gemini-2.5-flash",
     backupDir: localStorage.getItem("werk.backupDir") || "C:\\WerkBackups\\drivers",
+    devDirs: localStorage.getItem("werk.devDirs") || "C:\\Projects",
   },
 };
+
+function getDevDirsArray() {
+  return state.settings.devDirs
+    .split(";")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
 
 // --- Toast stack ---
 function toast(message) {
@@ -29,18 +51,22 @@ function toast(message) {
   el.className = "toast";
   el.textContent = message;
   stack.appendChild(el);
-  setTimeout(() => { el.remove(); }, 3200);
+  setTimeout(() => el.remove(), 3200);
 }
 
 // --- 2px Scan Progress Bar ---
 function animateScanBar(workPromise) {
   const fill = $("#scanFill");
-  fill.style.width = "30%";
-  const t = setTimeout(() => { fill.style.width = "72%"; }, 80);
+  fill.style.transition = "width 140ms var(--ease)";
+  fill.style.width = "35%";
+  const t = setTimeout(() => { fill.style.width = "75%"; }, 70);
   return Promise.resolve(workPromise).finally(() => {
     clearTimeout(t);
     fill.style.width = "100%";
-    setTimeout(() => { fill.style.width = "0%"; }, 180);
+    setTimeout(() => {
+      fill.style.transition = "none";
+      fill.style.width = "0%";
+    }, 150);
   });
 }
 
@@ -62,16 +88,41 @@ function statusLabel(status, problemCode) {
   return status;
 }
 
+function renderSkeletonRows(cols = 5) {
+  const body = $("#tableBody");
+  body.innerHTML = Array.from({ length: 6 }, () => `
+    <tr>${Array.from({ length: cols }, (_, i) => `<td><div class="skel-bar" style="width:${i === 0 ? 78 : 56}%"></div></td>`).join("")}</tr>
+  `).join("");
+}
+
+function renderPrivilegeUI() {
+  const admin = Boolean(state.sysInfo?.is_admin);
+  const pill = $("#btnPrivilege");
+  pill.textContent = admin ? "ADMIN" : "USER";
+  pill.classList.toggle("is-admin", admin);
+  $("#subnavPriv").textContent = admin ? "ADMIN" : "USER";
+}
+
 // --- Load module data ---
 async function loadModule(mod, silent = false) {
+  if (!silent) {
+    state.loading = true;
+    renderSkeletonRows(mod === "cleaner" ? 6 : 5);
+  }
   const task = (async () => {
     if (mod === "drivr") state.drivr = await api.drivrScan();
     if (mod === "apps") state.apps = await api.appsList();
-    if (mod === "cleaner") state.cleaner = await api.cleanerScan();
+    if (mod === "cleaner") state.cleaner = await api.cleanerScan(getDevDirsArray());
     if (mod === "startup") state.startup = await api.startupList();
     if (mod === "network") state.network = await api.networkStatus();
+    if (mod === "audit") {
+      const raw = await api.auditList();
+      state.audit = raw.map((e, i) => ({ ...e, id: e.id || `audit-${i}-${e.timestamp}` }));
+    }
+    state.lastScan = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   })();
   await (silent ? task : animateScanBar(task));
+  state.loading = false;
   renderAll();
 }
 
@@ -79,8 +130,10 @@ function switchModule(mod) {
   state.module = mod;
   state.filter = "ALL";
   state.search = "";
+  state.sort = { key: null, dir: "asc" };
   state.selectedId = null;
   $("#globalSearch").value = "";
+  $("#titlebarCtx").textContent = MODULE_META[mod]?.ctx || mod;
   document.querySelectorAll(".rail-item[data-module]").forEach((b) => {
     b.classList.toggle("active", b.dataset.module === mod);
   });
@@ -89,17 +142,19 @@ function switchModule(mod) {
 
 // --- Render All ---
 function renderAll() {
+  renderPrivilegeUI();
+  $("#lastScanTime").textContent = `Scan ${state.lastScan}`;
   renderSubnav();
   renderTopbarAndContext();
   renderTable();
+  renderSelectionBar();
   renderInspector();
 }
 
 function renderSubnav() {
-  const titles = { drivr: "DRIVR", apps: "APPS", cleaner: "CLEAN", startup: "BOOT", network: "RÉSEAU" };
-  $("#subnavTitle").textContent = titles[state.module];
+  $("#subnavTitle").textContent = MODULE_META[state.module]?.title || state.module.toUpperCase();
   const currentData = state[state.module];
-  $("#modeTag").textContent = currentData?.mode === "windows-native" ? "WIN" : "SIM";
+  $("#modeTag").textContent = currentData?.mode === "windows-native" || state.sysInfo.os_mode === "windows-native" ? "WIN" : "SIM";
 
   const body = $("#subnavBody");
   let groups = [];
@@ -189,6 +244,17 @@ function renderSubnav() {
         ],
       },
     ];
+  } else if (state.module === "audit") {
+    const mods = [...new Set(state.audit.map((a) => a.module))];
+    groups = [
+      {
+        label: "Historique local",
+        items: [
+          { id: "ALL", text: "Toutes opérations", count: state.audit.length },
+          ...mods.map((m) => ({ id: `MOD:${m}`, text: m.toUpperCase(), count: state.audit.filter((a) => a.module === m).length })),
+        ],
+      },
+    ];
   }
 
   body.innerHTML = groups
@@ -220,6 +286,31 @@ function renderSubnav() {
   });
 }
 
+function wireInlineConfirm(btn, confirmLabel, onConfirm) {
+  if (!btn) return;
+  let armed = false;
+  let timer = null;
+  const origText = btn.textContent;
+  btn.addEventListener("click", async () => {
+    if (!armed) {
+      armed = true;
+      btn.textContent = confirmLabel;
+      btn.classList.add("confirming");
+      toast(`${confirmLabel} (cliquez à nouveau sous 5s)`);
+      timer = setTimeout(() => {
+        armed = false;
+        btn.textContent = origText;
+        btn.classList.remove("confirming");
+      }, 5000);
+      return;
+    }
+    clearTimeout(timer);
+    armed = false;
+    btn.classList.remove("confirming");
+    await onConfirm();
+  });
+}
+
 function renderTopbarAndContext() {
   const actions = $("#topbarActions");
   const ctx = $("#contextBar");
@@ -231,9 +322,7 @@ function renderTopbarAndContext() {
       ? `<button class="btn" id="btnSimUsb">${state.drivr?.usb_simulated ? "Retirer USB" : "Simuler USB"}</button>`
       : "";
     actions.innerHTML = `${simBtn}<button class="btn btn-primary" id="btnPrimary">Rescanner</button>`;
-    $("#btnSimUsb")?.addEventListener("click", async () => {
-      await api.drivrSimulateUsb();
-    });
+    $("#btnSimUsb")?.addEventListener("click", async () => { await api.drivrSimulateUsb(); });
     $("#btnPrimary").addEventListener("click", () => loadModule("drivr"));
   } else if (state.module === "apps") {
     const updCount = state.apps?.updates_count || 0;
@@ -258,10 +347,10 @@ function renderTopbarAndContext() {
       <div class="mono" style="font-size:12px;">Récupérable total : <strong>${(state.cleaner?.total_gb ?? 0).toFixed(2)} Go</strong> · Sélectionné : <strong style="color:var(--accent)">${selGb} Go</strong></div>
       <div class="mono" style="font-size:11px;color:var(--text-secondary)">${(state.cleaner?.total_files ?? 0).toLocaleString("fr-FR")} fichiers analysés</div>`;
     $("#btnRescanClean").addEventListener("click", () => loadModule("cleaner"));
-    $("#btnRunClean").addEventListener("click", async () => {
+    wireInlineConfirm($("#btnRunClean"), `Confirmer (${selGb} Go) ?`, async () => {
       const ids = [...state.cleanSelected].filter((id) => targets.some((t) => t.id === id && t.size_bytes > 0));
       if (!ids.length) return;
-      const res = await animateScanBar(api.cleanerExecute(ids));
+      const res = await animateScanBar(api.cleanerExecute(ids, getDevDirsArray()));
       toast(res.message);
       await loadModule("cleaner", true);
     });
@@ -276,7 +365,6 @@ function renderTopbarAndContext() {
       toast("Test de latence mis à jour");
       renderTopbarAndContext();
     });
-
     if (state.network) {
       const p = state.network.active_dns_profile;
       ctx.className = "context-bar visible";
@@ -298,57 +386,97 @@ function renderTopbarAndContext() {
         });
       });
     }
+  } else if (state.module === "audit") {
+    actions.innerHTML = `
+      <button class="btn" id="btnClearAudit">Effacer journal</button>
+      <button class="btn btn-primary" id="btnExportDiag">Copier rapport diagnostic</button>`;
+    wireInlineConfirm($("#btnClearAudit"), "Confirmer effacement ?", async () => {
+      const msg = await api.auditClear();
+      toast(msg);
+      await loadModule("audit", true);
+    });
+    $("#btnExportDiag").addEventListener("click", async () => {
+      const md = await api.diagnosticExport();
+      navigator.clipboard?.writeText(md).catch(() => {});
+      toast("Rapport diagnostic Markdown copié");
+    });
   }
 }
 
 function getFilteredItems() {
   const q = state.search.trim().toLowerCase();
   const f = state.filter;
+  let items = [];
 
   if (state.module === "drivr") {
-    return (state.drivr?.devices || []).filter((d) => {
+    items = (state.drivr?.devices || []).filter((d) => {
       if (f.startsWith("ST:") && d.status !== f.slice(3)) return false;
       if (f.startsWith("CAT:") && d.category !== f.slice(4)) return false;
       if (!q) return true;
       return `${d.name} ${d.vendor} ${d.category} ${d.hardware_id} ${d.version}`.toLowerCase().includes(q);
     });
-  }
-  if (state.module === "apps") {
-    return (state.apps?.apps || []).filter((a) => {
+  } else if (state.module === "apps") {
+    items = (state.apps?.apps || []).filter((a) => {
       if (f.startsWith("ST:") && a.status !== f.slice(3)) return false;
       if (f.startsWith("CAT:") && a.category !== f.slice(4)) return false;
       if (!q) return true;
       return `${a.name} ${a.id} ${a.publisher} ${a.category}`.toLowerCase().includes(q);
     });
-  }
-  if (state.module === "cleaner") {
-    return (state.cleaner?.targets || []).filter((t) => {
+  } else if (state.module === "cleaner") {
+    items = (state.cleaner?.targets || []).filter((t) => {
       if (f.startsWith("SAFE:") && t.safe_level !== f.slice(5)) return false;
       if (f.startsWith("CAT:") && t.category !== f.slice(4)) return false;
       if (!q) return true;
       return `${t.name} ${t.category} ${t.path}`.toLowerCase().includes(q);
     });
-  }
-  if (state.module === "startup") {
-    return (state.startup?.entries || []).filter((e) => {
+  } else if (state.module === "startup") {
+    items = (state.startup?.entries || []).filter((e) => {
       if (f.startsWith("KIND:") && e.kind !== f.slice(5)) return false;
       if (f.startsWith("EN:") && String(e.enabled) !== f.slice(3)) return false;
       if (!q) return true;
       return `${e.name} ${e.publisher} ${e.command} ${e.kind}`.toLowerCase().includes(q);
     });
-  }
-  if (state.module === "network") {
-    return (state.network?.ports || []).filter((p) => {
+  } else if (state.module === "network") {
+    items = (state.network?.ports || []).filter((p) => {
       if (f.startsWith("PROTO:") && p.protocol !== f.slice(6)) return false;
       if (f.startsWith("EXPOSED:") && p.local_address !== f.slice(8)) return false;
       if (!q) return true;
       return `${p.port} ${p.process_name} ${p.local_address} ${p.protocol}`.toLowerCase().includes(q);
     });
+  } else if (state.module === "audit") {
+    items = state.audit.filter((e) => {
+      if (f.startsWith("MOD:") && e.module !== f.slice(4)) return false;
+      if (!q) return true;
+      return `${e.module} ${e.action} ${e.target} ${e.detail}`.toLowerCase().includes(q);
+    });
   }
-  return [];
+
+  if (state.sort.key) {
+    const k = state.sort.key;
+    const mul = state.sort.dir === "asc" ? 1 : -1;
+    items = [...items].sort((a, b) => {
+      const va = a[k] ?? "";
+      const vb = b[k] ?? "";
+      if (typeof va === "number" && typeof vb === "number") return (va - vb) * mul;
+      return String(va).localeCompare(String(vb), "fr") * mul;
+    });
+  }
+  return items;
+}
+
+function thSort(label, key, width) {
+  const active = state.sort.key === key;
+  const arrow = active ? `<span class="sort-arrow">${state.sort.dir === "asc" ? "↑" : "↓"}</span>` : "";
+  return `<th class="sortable" data-sort="${key}" style="width:${width}">${label}${arrow}</th>`;
+}
+
+function renderVersionCell(curr, avail) {
+  if (!avail) return `<span class="cell-mono">${curr}</span>`;
+  return `<span class="cell-mono">${curr}<span class="ver-arrow">→</span><span class="ver-target">${avail}</span></span>`;
 }
 
 function renderTable() {
+  if (state.loading) return;
   const items = getFilteredItems();
   if (!items.some((x) => x.id === state.selectedId)) {
     state.selectedId = items[0]?.id ?? null;
@@ -358,44 +486,48 @@ function renderTable() {
   const body = $("#tableBody");
 
   if (state.module === "drivr") {
-    head.innerHTML = `<tr><th style="width:36%">Périphérique</th><th style="width:14%">Catégorie</th><th style="width:17%">Version</th><th style="width:11%">Âge</th><th style="width:22%">Statut</th></tr>`;
+    head.innerHTML = `<tr>${thSort("Périphérique", "name", "31%")}${thSort("Catégorie", "category", "11%")}${thSort("Version", "version", "29%")}${thSort("Âge", "age_years", "9%")}${thSort("Statut", "status", "20%")}</tr>`;
     body.innerHTML = items.length
       ? items.map((d) => `
         <tr data-id="${d.id}" class="${d.id === state.selectedId ? "selected" : ""} ${d.id === state.flashId ? "hotplug-flash" : ""}">
           <td><div class="cell-primary">${d.name}</div><div class="cell-sub">${d.vendor}</div></td>
           <td class="cell-muted">${d.category}</td>
-          <td class="cell-mono">${d.version}</td>
-          <td class="cell-mono cell-muted">${d.age_years > 0 ? `${d.age_years.toFixed(1)} a` : "—"}</td>
+          <td>${renderVersionCell(d.version, d.available_version)}</td>
+          <td class="cell-mono cell-muted">${d.date !== "—" ? `${d.age_years.toFixed(1)} a` : "—"}</td>
           <td><span class="status-cell"><span class="dot ${statusDotClass(d.status)}"></span>${statusLabel(d.status, d.problem_code)}</span></td>
         </tr>`).join("")
       : `<tr><td colspan="5" class="empty-state">Aucun périphérique correspondant.</td></tr>`;
   } else if (state.module === "apps") {
-    head.innerHTML = `<tr><th style="width:33%">Application</th><th style="width:18%">Catégorie</th><th style="width:16%">Installée</th><th style="width:16%">Disponible</th><th style="width:17%">Statut</th></tr>`;
+    head.innerHTML = `<tr>${thSort("Application", "name", "32%")}${thSort("Catégorie", "category", "17%")}${thSort("Version", "version", "25%")}${thSort("Taille", "size_mb", "11%")}${thSort("Statut", "status", "15%")}</tr>`;
     body.innerHTML = items.length
       ? items.map((a) => `
         <tr data-id="${a.id}" class="${a.id === state.selectedId ? "selected" : ""}">
           <td><div class="cell-primary">${a.name}</div><div class="cell-sub mono">${a.id}</div></td>
           <td class="cell-muted">${a.category}</td>
-          <td class="cell-mono">${a.version}</td>
-          <td class="cell-mono">${a.available_version || "—"}</td>
+          <td>${renderVersionCell(a.version, a.available_version)}</td>
+          <td class="cell-mono cell-muted">${a.size_mb ? `${a.size_mb} Mo` : "—"}</td>
           <td><span class="status-cell"><span class="dot ${statusDotClass(a.status)}"></span>${statusLabel(a.status)}</span></td>
         </tr>`).join("")
       : `<tr><td colspan="5" class="empty-state">Aucune application trouvée.</td></tr>`;
   } else if (state.module === "cleaner") {
-    head.innerHTML = `<tr><th class="checkbox-cell"></th><th style="width:36%">Zone</th><th style="width:18%">Catégorie</th><th style="width:15%">Fichiers</th><th style="width:14%">Taille</th><th style="width:17%">Sûreté</th></tr>`;
+    const maxBytes = Math.max(...(state.cleaner?.targets || []).map((t) => t.size_bytes), 1);
+    head.innerHTML = `<tr><th class="checkbox-cell"></th>${thSort("Zone", "name", "36%")}${thSort("Catégorie", "category", "17%")}${thSort("Fichiers", "file_count", "14%")}${thSort("Taille", "size_bytes", "17%")}${thSort("Sûreté", "safe_level", "16%")}</tr>`;
     body.innerHTML = items.length
-      ? items.map((t) => `
+      ? items.map((t) => {
+          const pct = Math.round((t.size_bytes / maxBytes) * 100);
+          return `
         <tr data-id="${t.id}" class="${t.id === state.selectedId ? "selected" : ""}">
           <td class="checkbox-cell"><input type="checkbox" class="chk" data-chk="${t.id}" ${state.cleanSelected.has(t.id) ? "checked" : ""} /></td>
           <td><div class="cell-primary">${t.name}</div><div class="cell-sub mono">${t.path}</div></td>
           <td class="cell-muted">${t.category}</td>
           <td class="cell-mono cell-muted">${t.file_count.toLocaleString("fr-FR")}</td>
-          <td class="cell-mono">${t.size_gb.toFixed(2)} Go</td>
+          <td><div class="cell-mono">${t.size_gb.toFixed(2)} Go</div><div class="prop-track"><div class="prop-fill" style="width:${pct}%"></div></div></td>
           <td><span class="status-cell"><span class="dot ${t.safe_level === "Sûr" ? "dot-ok" : "dot-old"}"></span>${t.safe_level}</span></td>
-        </tr>`).join("")
+        </tr>`;
+        }).join("")
       : `<tr><td colspan="6" class="empty-state">Aucune zone analysée.</td></tr>`;
   } else if (state.module === "startup") {
-    head.innerHTML = `<tr><th style="width:38%">Élément</th><th style="width:15%">Type</th><th style="width:15%">Impact</th><th style="width:16%">État</th><th style="width:16%">Risque coupure</th></tr>`;
+    head.innerHTML = `<tr>${thSort("Élément", "name", "36%")}${thSort("Type", "kind", "15%")}${thSort("Impact", "impact", "15%")}${thSort("État", "enabled", "17%")}${thSort("Risque coupure", "safe_to_disable", "17%")}</tr>`;
     body.innerHTML = items.length
       ? items.map((e) => `
         <tr data-id="${e.id}" class="${e.id === state.selectedId ? "selected" : ""}">
@@ -407,7 +539,7 @@ function renderTable() {
         </tr>`).join("")
       : `<tr><td colspan="5" class="empty-state">Aucune entrée trouvée.</td></tr>`;
   } else if (state.module === "network") {
-    head.innerHTML = `<tr><th style="width:14%">Port</th><th style="width:12%">Proto</th><th style="width:20%">Adresse</th><th style="width:36%">Processus</th><th style="width:18%">PID</th></tr>`;
+    head.innerHTML = `<tr>${thSort("Port", "port", "14%")}${thSort("Proto", "protocol", "12%")}${thSort("Adresse", "local_address", "20%")}${thSort("Processus", "process_name", "36%")}${thSort("PID", "pid", "18%")}</tr>`;
     body.innerHTML = items.length
       ? items.map((p) => `
         <tr data-id="${p.id}" class="${p.id === state.selectedId ? "selected" : ""}">
@@ -418,7 +550,29 @@ function renderTable() {
           <td class="cell-mono cell-muted">${p.pid}</td>
         </tr>`).join("")
       : `<tr><td colspan="5" class="empty-state">Aucun port ouvert correspondant.</td></tr>`;
+  } else if (state.module === "audit") {
+    head.innerHTML = `<tr>${thSort("Horodatage", "timestamp", "20%")}${thSort("Module", "module", "10%")}${thSort("Action", "action", "14%")}${thSort("Cible", "target", "18%")}${thSort("Détail", "detail", "38%")}</tr>`;
+    body.innerHTML = items.length
+      ? items.map((e) => `
+        <tr data-id="${e.id}" class="${e.id === state.selectedId ? "selected" : ""}">
+          <td class="cell-mono cell-muted">${e.timestamp}</td>
+          <td class="cell-mono">${e.module.toUpperCase()}</td>
+          <td class="cell-mono cell-primary">${e.action}</td>
+          <td class="cell-mono">${e.target}</td>
+          <td class="cell-muted">${e.detail}</td>
+        </tr>`).join("")
+      : `<tr><td colspan="5" class="empty-state">Aucune opération enregistrée.</td></tr>`;
   }
+
+  head.querySelectorAll("th.sortable").forEach((th) => {
+    th.addEventListener("click", () => {
+      const k = th.dataset.sort;
+      if (state.sort.key === k) state.sort.dir = state.sort.dir === "asc" ? "desc" : "asc";
+      else { state.sort.key = k; state.sort.dir = "asc"; }
+      renderTable();
+      renderInspector();
+    });
+  });
 
   body.querySelectorAll("tr[data-id]").forEach((row) => {
     row.addEventListener("click", (ev) => {
@@ -436,7 +590,27 @@ function renderTable() {
       if (chk.checked) state.cleanSelected.add(id);
       else state.cleanSelected.delete(id);
       renderTopbarAndContext();
+      renderSelectionBar();
     });
+  });
+}
+
+function renderSelectionBar() {
+  const bar = $("#selectionBar");
+  if (state.module !== "cleaner" || state.cleanSelected.size === 0) {
+    bar.hidden = true;
+    return;
+  }
+  const targets = state.cleaner?.targets || [];
+  const count = targets.filter((t) => state.cleanSelected.has(t.id)).length;
+  const gb = (targets.filter((t) => state.cleanSelected.has(t.id)).reduce((s, t) => s + t.size_bytes, 0) / 1073741824).toFixed(2);
+  bar.hidden = false;
+  bar.innerHTML = `
+    <span>${count} zone(s) sélectionnée(s) · <strong style="color:var(--text-primary)">${gb} Go</strong></span>
+    <button class="copy-btn" id="btnUncheckAll">Tout décocher</button>`;
+  $("#btnUncheckAll").addEventListener("click", () => {
+    state.cleanSelected.clear();
+    renderAll();
   });
 }
 
@@ -455,12 +629,11 @@ function renderInspector() {
   }
 
   $("#inspectorTag").textContent = item.id;
-  // Trigger subtle crossfade
   container.style.animation = "none";
   void container.offsetWidth;
   container.style.animation = "";
 
-  let title = item.name || `Port ${item.port}`;
+  let title = item.name || item.action || `Port ${item.port}`;
   let subtitle = "";
   let kvs = [];
   let techLabel = "Identifiant technique";
@@ -485,8 +658,9 @@ function renderInspector() {
     const canUpdate = item.status !== "OK";
     actionsHtml = `
       <button class="btn btn-primary" id="actDrivrUpdate" ${canUpdate ? "" : "disabled"}>
-        ${item.status === "ERROR" ? "Installer pilote (avec backup .inf)" : "Mettre à jour (backup .inf)"}
-      </button>`;
+        ${item.status === "ERROR" ? "Installer pilote (backup .inf)" : "Mettre à jour (backup .inf)"}
+      </button>
+      ${item.backup_path ? `<button class="btn" id="actDrivrRollback">Restaurer version précédente (.inf)</button>` : ""}`;
   } else if (state.module === "apps") {
     subtitle = `${item.publisher} · ${item.category}`;
     kvs = [
@@ -540,7 +714,22 @@ function renderInspector() {
     techLabel = "Endpoint";
     techValue = `${item.protocol.toLowerCase()}://${item.local_address}:${item.port} (PID ${item.pid})`;
     contextForGemini = `Port=${item.port} Addr=${item.local_address} Proc=${item.process_name} Notes=${item.notes}`;
-    actionsHtml = `<button class="btn" id="actNetLatency">Relancer test de latence</button>`;
+    actionsHtml = `
+      <button class="btn" id="actNetLatency">Relancer test de latence</button>
+      <button class="btn btn-danger" id="actKillPid" ${item.pid <= 4 ? "disabled" : ""}>Terminer processus (PID ${item.pid})</button>`;
+  } else if (state.module === "audit") {
+    title = `${item.module.toUpperCase()} · ${item.action}`;
+    subtitle = item.timestamp;
+    kvs = [
+      ["Module", item.module],
+      ["Action", item.action],
+      ["Cible", item.target],
+      ["Statut", item.status],
+    ];
+    techLabel = "Détail complet";
+    techValue = item.detail;
+    contextForGemini = `Audit ${item.module} ${item.action} ${item.target} ${item.detail}`;
+    actionsHtml = `<button class="btn btn-primary" id="actAuditExport">Copier rapport complet (.md)</button>`;
   }
 
   const cacheKey = `${state.module}:${item.id}`;
@@ -553,7 +742,7 @@ function renderInspector() {
     </div>
 
     <div class="kv-grid">
-      ${kvs.map(([k, v]) => `<div class="kv-row"><div class="kv-k">${k}</div><div class="kv-v">${v}</div></div>`).join("")}
+      ${kvs.map(([k, v]) => `<div class="kv-row"><div class="kv-k">${k}</div><div class="kv-v" title="Cliquer pour copier">${v}</div></div>`).join("")}
     </div>
 
     <div class="tech-block">
@@ -581,7 +770,15 @@ function renderInspector() {
     <div class="insp-actions">${actionsHtml}</div>
   `;
 
-  // Copy button -> Copié ✓
+  // Per-row copy on click
+  container.querySelectorAll(".kv-v").forEach((el) => {
+    el.addEventListener("click", () => {
+      const txt = el.textContent;
+      navigator.clipboard?.writeText(txt).catch(() => {});
+      toast(`Copié : ${txt}`);
+    });
+  });
+
   $("#btnCopyTech").addEventListener("click", () => {
     navigator.clipboard?.writeText(techValue).catch(() => {});
     const b = $("#btnCopyTech");
@@ -589,7 +786,6 @@ function renderInspector() {
     setTimeout(() => { if (b) b.textContent = "Copier"; }, 1400);
   });
 
-  // Gemini button
   $("#btnGemini").addEventListener("click", async () => {
     const b = $("#btnGemini");
     b.textContent = "Analyse…";
@@ -611,17 +807,24 @@ function renderInspector() {
     }
   });
 
-  // Direct module actions
   $("#actDrivrUpdate")?.addEventListener("click", async () => {
     const res = await animateScanBar(
-      api.drivrUpdate(item.id, item.inf_name, item.available_version || item.version, state.settings.backupDir)
+      api.drivrUpdate(item.id, item.inf_name, item.hardware_id, item.available_version || item.version, state.settings.backupDir)
     );
     toast(res.message);
     await loadModule("drivr", true);
     if (res.reboot_recommended) {
       $("#rebootMessage").textContent = `${res.message} Sauvegarde : ${res.backup_path}. Un redémarrage est recommandé.`;
-      $("#rebootOverlay").hidden = false;
+      const ov = $("#rebootOverlay");
+      ov.hidden = false;
+      ov.removeAttribute("hidden");
     }
+  });
+
+  $("#actDrivrRollback")?.addEventListener("click", async () => {
+    const msg = await animateScanBar(api.drivrRollback(item.id, item.inf_name, state.settings.backupDir));
+    toast(msg);
+    await loadModule("drivr", true);
   });
 
   $("#actAppUpgrade")?.addEventListener("click", async () => {
@@ -630,14 +833,14 @@ function renderInspector() {
     await loadModule("apps", true);
   });
 
-  $("#actAppUninstall")?.addEventListener("click", async () => {
+  wireInlineConfirm($("#actAppUninstall"), "Confirmer désinstallation ?", async () => {
     const msg = await animateScanBar(api.appsUninstall(item.id));
     toast(msg);
     await loadModule("apps", true);
   });
 
-  $("#actCleanOne")?.addEventListener("click", async () => {
-    const res = await animateScanBar(api.cleanerExecute([item.id]));
+  wireInlineConfirm($("#actCleanOne"), `Confirmer (${item.size_gb.toFixed(2)} Go) ?`, async () => {
+    const res = await animateScanBar(api.cleanerExecute([item.id], getDevDirsArray()));
     toast(res.message);
     await loadModule("cleaner", true);
   });
@@ -654,19 +857,77 @@ function renderInspector() {
     toast("Latence réseau actualisée");
     renderTopbarAndContext();
   });
+
+  wireInlineConfirm($("#actKillPid"), `Confirmer arrêt PID ${item.pid} ?`, async () => {
+    try {
+      const msg = await api.networkKillPid(item.pid);
+      toast(msg);
+      await loadModule("network", true);
+    } catch (e) {
+      toast(String(e));
+    }
+  });
+
+  $("#actAuditExport")?.addEventListener("click", async () => {
+    const md = await api.diagnosticExport();
+    navigator.clipboard?.writeText(md).catch(() => {});
+    toast("Rapport diagnostic Markdown copié");
+  });
 }
+
+// --- Resizable Panes ---
+function setupResizer(handleId, cssVar, minW, maxW, defaultW, invert = false) {
+  const handle = $(handleId);
+  if (!handle) return;
+  let dragging = false;
+  let startX = 0;
+  let startW = defaultW;
+
+  handle.addEventListener("mousedown", (e) => {
+    dragging = true;
+    startX = e.clientX;
+    const raw = getComputedStyle(document.documentElement).getPropertyValue(cssVar).trim();
+    startW = parseInt(raw, 10) || defaultW;
+    handle.classList.add("dragging");
+    document.body.style.cursor = "col-resize";
+    e.preventDefault();
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    const delta = invert ? startX - e.clientX : e.clientX - startX;
+    const next = Math.min(maxW, Math.max(minW, startW + delta));
+    document.documentElement.style.setProperty(cssVar, `${next}px`);
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (!dragging) return;
+    dragging = false;
+    handle.classList.remove("dragging");
+    document.body.style.cursor = "";
+  });
+
+  handle.addEventListener("dblclick", () => {
+    document.documentElement.style.setProperty(cssVar, `${defaultW}px`);
+  });
+}
+
+setupResizer("#resizerSubnav", "--subnav-w", 150, 260, 190, false);
+setupResizer("#resizerInspector", "--inspector-w", 280, 460, 340, true);
 
 // --- Command Palette (Ctrl+K) ---
 const COMMANDS = [
-  { id: "go-drivr", label: "Ouvrir Drivr (Pilotes & Périphériques)", cat: "Module", run: () => switchModule("drivr") },
-  { id: "go-apps", label: "Ouvrir Apps (Gestionnaire winget)", cat: "Module", run: () => switchModule("apps") },
-  { id: "go-cleaner", label: "Ouvrir Clean (Stockage & Nettoyage)", cat: "Module", run: () => switchModule("cleaner") },
-  { id: "go-startup", label: "Ouvrir Boot (Démarrage & Services)", cat: "Module", run: () => switchModule("startup") },
-  { id: "go-network", label: "Ouvrir Réseau (DNS, Ports & Latence)", cat: "Module", run: () => switchModule("network") },
+  { id: "go-drivr", label: "Ouvrir Drivr (Pilotes & Périphériques)", cat: "1", run: () => switchModule("drivr") },
+  { id: "go-apps", label: "Ouvrir Apps (Gestionnaire winget)", cat: "2", run: () => switchModule("apps") },
+  { id: "go-cleaner", label: "Ouvrir Clean (Stockage & Nettoyage)", cat: "3", run: () => switchModule("cleaner") },
+  { id: "go-startup", label: "Ouvrir Boot (Démarrage & Services)", cat: "4", run: () => switchModule("startup") },
+  { id: "go-network", label: "Ouvrir Réseau (DNS, Ports & Latence)", cat: "5", run: () => switchModule("network") },
+  { id: "go-audit", label: "Ouvrir Journal d'opérations", cat: "6", run: () => switchModule("audit") },
   { id: "act-usb", label: "Simuler branchement / retrait USB (Drivr)", cat: "Action", run: async () => { switchModule("drivr"); await api.drivrSimulateUsb(); } },
+  { id: "act-export", label: "Exporter rapport diagnostic système (.md)", cat: "Diagnostic", run: async () => { const md = await api.diagnosticExport(); navigator.clipboard?.writeText(md).catch(() => {}); toast("Rapport diagnostic Markdown copié"); } },
   { id: "act-dns-cf", label: "Basculer DNS sur Cloudflare (1.1.1.1)", cat: "Réseau", run: async () => { await api.networkSwitchDns("cloudflare"); toast("DNS basculé sur Cloudflare 1.1.1.1"); if (state.module === "network") loadModule("network", true); } },
   { id: "act-dns-q9", label: "Basculer DNS sur Quad9 (9.9.9.9)", cat: "Réseau", run: async () => { await api.networkSwitchDns("quad9"); toast("DNS basculé sur Quad9 9.9.9.9"); if (state.module === "network") loadModule("network", true); } },
-  { id: "open-settings", label: "Ouvrir Paramètres (Gemini & Backup .inf)", cat: "Système", run: () => openSettings() },
+  { id: "open-settings", label: "Ouvrir Paramètres (Gemini, Backup .inf, Projets)", cat: "Système", run: () => openSettings() },
 ];
 
 let cmdIdx = 0;
@@ -700,15 +961,14 @@ function openCmdPalette() {
   $("#cmdInput").focus();
 }
 
-function closeCmdPalette() {
-  $("#cmdOverlay").hidden = true;
-}
+function closeCmdPalette() { $("#cmdOverlay").hidden = true; }
 
 // --- Settings Drawer ---
 function openSettings() {
   $("#apiKeyInput").value = state.settings.apiKey;
   $("#modelSelect").value = state.settings.model;
   $("#backupDirInput").value = state.settings.backupDir;
+  $("#devDirsInput").value = state.settings.devDirs;
   $("#drawerOverlay").hidden = false;
   $("#settingsDrawer").classList.add("open");
   $("#settingsDrawer").setAttribute("aria-hidden", "false");
@@ -719,6 +979,21 @@ function closeSettings() {
   $("#settingsDrawer").classList.remove("open");
   $("#settingsDrawer").setAttribute("aria-hidden", "true");
 }
+
+// --- Titlebar & Privileges ---
+$("#winMin").addEventListener("click", () => windowControls.minimize());
+$("#winMax").addEventListener("click", () => windowControls.toggleMaximize());
+$("#winClose").addEventListener("click", () => windowControls.close());
+$("#btnPrivilege").addEventListener("click", async () => {
+  if (state.sysInfo.is_admin) {
+    toast("Werk s'exécute déjà avec les privilèges Administrateur");
+    return;
+  }
+  const msg = await api.relaunchAsAdmin();
+  state.sysInfo = await api.systemInfo();
+  renderPrivilegeUI();
+  toast(msg);
+});
 
 // --- Wire Global Events ---
 document.querySelectorAll(".rail-item[data-module]").forEach((btn) => {
@@ -752,11 +1027,14 @@ $("#saveSettings").addEventListener("click", () => {
   state.settings.apiKey = $("#apiKeyInput").value.trim();
   state.settings.model = $("#modelSelect").value;
   state.settings.backupDir = $("#backupDirInput").value.trim() || "C:\\WerkBackups\\drivers";
+  state.settings.devDirs = $("#devDirsInput").value.trim();
   localStorage.setItem("werk.apiKey", state.settings.apiKey);
   localStorage.setItem("werk.model", state.settings.model);
   localStorage.setItem("werk.backupDir", state.settings.backupDir);
+  localStorage.setItem("werk.devDirs", state.settings.devDirs);
   closeSettings();
   toast("Paramètres enregistrés");
+  if (state.module === "cleaner") loadModule("cleaner", true);
 });
 
 $("#rebootLater").addEventListener("click", () => { $("#rebootOverlay").hidden = true; });
@@ -766,19 +1044,55 @@ $("#rebootNow").addEventListener("click", async () => {
   toast(msg);
 });
 
+// Keyboard shortcuts: Ctrl+K, /, 1-6, Up/Down row navigation, Escape
 window.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
     if ($("#cmdOverlay").hidden) openCmdPalette();
     else closeCmdPalette();
-  } else if (e.key === "Escape") {
+    return;
+  }
+  if (e.key === "Escape") {
     closeCmdPalette();
     closeSettings();
     $("#rebootOverlay").hidden = true;
+    return;
+  }
+
+  const tag = document.activeElement?.tagName;
+  const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  if (inInput || !$("#cmdOverlay").hidden) return;
+
+  if (e.key === "/") {
+    e.preventDefault();
+    $("#globalSearch").focus();
+    return;
+  }
+
+  const modKeys = { "1": "drivr", "2": "apps", "3": "cleaner", "4": "startup", "5": "network", "6": "audit" };
+  if (modKeys[e.key]) {
+    e.preventDefault();
+    switchModule(modKeys[e.key]);
+    return;
+  }
+
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const items = getFilteredItems();
+    if (!items.length) return;
+    e.preventDefault();
+    const cur = items.findIndex((x) => x.id === state.selectedId);
+    const next = e.key === "ArrowDown"
+      ? (cur + 1) % items.length
+      : (cur - 1 + items.length) % items.length;
+    state.selectedId = items[next].id;
+    renderTable();
+    renderInspector();
+    const row = document.querySelector(`tr[data-id="${state.selectedId}"]`);
+    row?.scrollIntoView({ block: "nearest" });
   }
 });
 
-// Real-time Hot-Plug Listeners (Tauri events + Linux sim events)
+// Hot-Plug listeners
 listenEvent("device-connected", async (dev) => {
   toast(`Périphérique connecté : ${dev.name}`);
   state.flashId = dev.id;
@@ -792,5 +1106,8 @@ listenEvent("device-disconnected", async (dev) => {
   await loadModule("drivr", true);
 });
 
-// Boot: Auto-scan Drivr on launch
-loadModule("drivr");
+// Boot
+(async () => {
+  state.sysInfo = await api.systemInfo();
+  await loadModule("drivr");
+})();

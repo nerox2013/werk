@@ -1,9 +1,12 @@
-//! Network module — 1-click DNS switch, local open ports + owning process, latency test.
+//! Network module — 1-click DNS switch, local open ports + process kill, latency test.
 
+use crate::modules::audit;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 
 static SIM_DNS_PROFILE: Mutex<String> = Mutex::new(String::new());
+#[cfg(not(target_os = "windows"))]
+static SIM_KILLED_PIDS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OpenPort {
@@ -105,8 +108,9 @@ pub fn get_network_status() -> Result<NetworkReport, String> {
         .lock()
         .map(|g| if g.is_empty() { "cloudflare".into() } else { g.clone() })
         .unwrap_or_else(|_| "cloudflare".into());
+    let killed = SIM_KILLED_PIDS.lock().map(|g| g.clone()).unwrap_or_default();
 
-    let ports = vec![
+    let mut ports = vec![
         OpenPort {
             id: "tcp-1420".into(),
             protocol: "TCP".into(),
@@ -158,6 +162,7 @@ pub fn get_network_status() -> Result<NetworkReport, String> {
             notes: "Découverte réseau locale Multicast DNS.".into(),
         },
     ];
+    ports.retain(|p| !killed.contains(&p.pid));
 
     Ok(NetworkReport {
         mode: "linux-simulation".into(),
@@ -208,7 +213,31 @@ pub fn switch_dns(profile: &str) -> Result<String, String> {
     if let Ok(mut g) = SIM_DNS_PROFILE.lock() {
         *g = normalized.to_string();
     }
+    audit::record("network", "DNS_SWITCH", normalized, &dns_servers_for(normalized).join(", "), "OK");
     Ok(format!("DNS basculé sur {normalized}."))
+}
+
+pub fn kill_process_by_pid(pid: u32) -> Result<String, String> {
+    if pid <= 4 {
+        return Err("Refus de terminer un processus noyau critique (PID <= 4).".into());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let pid_str = pid.to_string();
+        crate::modules::run_exe_silent("taskkill", &["/PID", &pid_str, "/F"])?;
+        audit::record("network", "KILL_PID", &pid_str, "Processus terminé via taskkill /F", "OK");
+        Ok(format!("Processus PID {pid} terminé."))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(mut g) = SIM_KILLED_PIDS.lock() {
+            if !g.contains(&pid) {
+                g.push(pid);
+            }
+        }
+        audit::record("network", "KILL_PID", &pid.to_string(), "Processus terminé (simulation)", "OK");
+        Ok(format!("Processus PID {pid} terminé (simulation)."))
+    }
 }
 
 pub fn run_latency_test() -> Result<Vec<LatencySample>, String> {
@@ -264,12 +293,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dns_switch_and_latency() {
+    fn dns_switch_latency_and_kill() {
         switch_dns("quad9").expect("switch dns");
         let rep = get_network_status().expect("net status");
         assert_eq!(rep.active_dns_profile, "quad9");
         assert_eq!(rep.dns_servers[0], "9.9.9.9");
         let lat = run_latency_test().expect("latency");
         assert_eq!(lat.len(), 3);
+        assert!(kill_process_by_pid(4).is_err());
+        kill_process_by_pid(4812).expect("kill non-system pid");
     }
 }

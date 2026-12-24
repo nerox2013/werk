@@ -1,5 +1,6 @@
-//! Apps module — winget package inventory, upgrades, and clean uninstall.
+//! Apps module — winget package inventory (column-aligned parser), upgrades, and clean uninstall.
 
+use crate::modules::audit;
 use serde::{Deserialize, Serialize};
 #[cfg(not(target_os = "windows"))]
 use std::sync::Mutex;
@@ -49,6 +50,55 @@ pub fn module_status() -> &'static str {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn parse_winget_columns(raw: &str) -> Vec<Vec<String>> {
+    let lines: Vec<&str> = raw.lines().collect();
+    let Some(sep_idx) = lines.iter().position(|l| l.trim().starts_with("---")) else {
+        return Vec::new();
+    };
+    if sep_idx == 0 {
+        return Vec::new();
+    }
+    let header = lines[sep_idx - 1];
+    // Locate column start indices from header word boundaries
+    let mut starts = Vec::new();
+    let mut in_space = true;
+    for (idx, ch) in header.char_indices() {
+        if !ch.is_whitespace() && in_space {
+            starts.push(idx);
+            in_space = false;
+        } else if ch.is_whitespace() {
+            in_space = true;
+        }
+    }
+    if starts.len() < 3 {
+        return Vec::new();
+    }
+
+    let mut rows = Vec::new();
+    for line in &lines[sep_idx + 1..] {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.ends_with("upgrades available.") || trimmed.starts_with("The following") {
+            continue;
+        }
+        let mut cols = Vec::with_capacity(starts.len());
+        for i in 0..starts.len() {
+            let s = starts[i];
+            let e = starts.get(i + 1).copied().unwrap_or(line.len());
+            if s < line.len() {
+                let end = e.min(line.len());
+                cols.push(line[s..end].trim().to_string());
+            } else {
+                cols.push(String::new());
+            }
+        }
+        if !cols[0].is_empty() && !cols[1].is_empty() {
+            rows.push(cols);
+        }
+    }
+    rows
+}
+
 #[cfg(target_os = "windows")]
 pub fn list_apps() -> Result<AppsReport, String> {
     let raw_list = crate::modules::run_exe_silent(
@@ -62,49 +112,33 @@ pub fn list_apps() -> Result<AppsReport, String> {
     .unwrap_or_default();
 
     let mut upgrades = std::collections::HashMap::<String, String>::new();
-    for line in raw_up.lines() {
-        let cols: Vec<&str> = line.split_whitespace().collect();
-        if cols.len() >= 4 && cols.iter().any(|c| c.contains('.')) {
-            if let Some(id) = cols.iter().find(|c| c.contains('.') && !c.chars().all(|ch| ch.is_ascii_digit() || ch == '.')) {
-                if let Some(avail) = cols.iter().rev().nth(1) {
-                    upgrades.insert((*id).to_string(), (*avail).to_string());
-                }
-            }
+    for cols in parse_winget_columns(&raw_up) {
+        if cols.len() >= 4 && !cols[3].is_empty() {
+            upgrades.insert(cols[1].clone(), cols[3].clone());
         }
     }
 
     let mut apps = Vec::new();
-    for line in raw_list.lines().skip(2) {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('-') {
-            continue;
-        }
-        let parts: Vec<&str> = trimmed.split_whitespace().collect();
-        if parts.len() < 3 {
-            continue;
-        }
-        let id = parts[parts.len() - 2].to_string();
-        let version = parts[parts.len() - 1].to_string();
-        let name = parts[..parts.len() - 2].join(" ");
+    for cols in parse_winget_columns(&raw_list) {
+        let name = cols[0].clone();
+        let id = cols[1].clone();
+        let version = cols.get(2).cloned().unwrap_or_else(|| "—".into());
+        let source = cols.last().cloned().filter(|s| !s.is_empty()).unwrap_or_else(|| "winget".into());
         let avail = upgrades.get(&id).cloned();
-        let status = if avail.is_some() {
-            AppStatus::Update
-        } else {
-            AppStatus::Ok
-        };
+        let status = if avail.is_some() { AppStatus::Update } else { AppStatus::Ok };
         apps.push(InstalledApp {
             id,
             name,
-            publisher: "winget".into(),
+            publisher: source.clone(),
             category: "Application".into(),
             version,
             available_version: avail,
-            source: "winget".into(),
+            source,
             size_mb: 0,
             status,
             install_path: "Program Files".into(),
         });
-        if apps.len() >= 80 {
+        if apps.len() >= 100 {
             break;
         }
     }
@@ -255,6 +289,7 @@ pub fn upgrade_app(app_id: &str) -> Result<String, String> {
                 "--accept-source-agreements",
             ],
         )?;
+        audit::record("apps", "UPGRADE", app_id, "Mise à jour via winget", "OK");
         Ok(format!("{app_id} mis à jour via winget."))
     }
     #[cfg(not(target_os = "windows"))]
@@ -264,6 +299,7 @@ pub fn upgrade_app(app_id: &str) -> Result<String, String> {
                 g.push(app_id.to_string());
             }
         }
+        audit::record("apps", "UPGRADE", app_id, "Mise à jour winget simulée", "OK");
         Ok(format!("{app_id} mis à jour (simulation)."))
     }
 }
@@ -281,6 +317,7 @@ pub fn upgrade_all_apps() -> Result<String, String> {
                 "--accept-source-agreements",
             ],
         )?;
+        audit::record("apps", "UPGRADE_ALL", "winget", "Toutes les applications mises à jour", "OK");
         Ok("Toutes les applications winget ont été mises à jour.".into())
     }
     #[cfg(not(target_os = "windows"))]
@@ -293,6 +330,7 @@ pub fn upgrade_all_apps() -> Result<String, String> {
                 }
             }
         }
+        audit::record("apps", "UPGRADE_ALL", "winget", "Mises à jour globales simulées", "OK");
         Ok("Toutes les mises à jour winget appliquées (simulation).".into())
     }
 }
@@ -304,6 +342,7 @@ pub fn uninstall_app(app_id: &str) -> Result<String, String> {
             "winget",
             &["uninstall", "--id", app_id, "--exact", "--silent"],
         )?;
+        audit::record("apps", "UNINSTALL", app_id, "Désinstallation via winget", "OK");
         Ok(format!("{app_id} désinstallé proprement."))
     }
     #[cfg(not(target_os = "windows"))]
@@ -313,6 +352,7 @@ pub fn uninstall_app(app_id: &str) -> Result<String, String> {
                 g.push(app_id.to_string());
             }
         }
+        audit::record("apps", "UNINSTALL", app_id, "Désinstallation simulée", "OK");
         Ok(format!("{app_id} désinstallé (simulation)."))
     }
 }
@@ -328,5 +368,20 @@ mod tests {
         assert!(rep.updates_count >= 1);
         let msg = upgrade_app("7zip.7zip").expect("upgrade 7zip");
         assert!(msg.contains("7zip.7zip"));
+    }
+
+    #[test]
+    fn winget_column_parser_handles_spaces() {
+        let sample = "\
+Name                     Id                           Version  Available  Source
+--------------------------------------------------------------------------------
+Visual Studio Code       Microsoft.VisualStudioCode   1.95.3   1.96.2     winget
+7-Zip 24.08 (x64)        7zip.7zip                    24.08    24.09      winget
+";
+        let rows = parse_winget_columns(sample);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0][0], "Visual Studio Code");
+        assert_eq!(rows[0][1], "Microsoft.VisualStudioCode");
+        assert_eq!(rows[0][3], "1.96.2");
     }
 }

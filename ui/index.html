@@ -3,92 +3,127 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Werk — Instrument Système</title>
+  <title>Werk v0.3 — Instrument Système</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' fill='%23111214'/%3E%3Cpath d='M3 5h18v2H3z' fill='%23FF5A1F'/%3E%3Cpath d='M4 9l3.2 10h2.1L12 11.8 14.7 19h2.1L20 9h-2.2l-2 6.8L13.1 9h-2.2l-2.7 6.8L6.2 9H4z' fill='%23F2F3F5'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <div class="shell" id="appShell">
-    <!-- 1. Rail d'icônes fixe (52px) -->
-    <aside class="rail" aria-label="Navigation principale">
-      <div class="rail-top">
-        <div class="brand-mark" title="Werk — Instrument Système" aria-label="Werk">
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-            <path d="M3 5h18v2H3z" fill="currentColor" opacity="0.9"/>
-            <path d="M4 9l3.2 10h2.1L12 11.8 14.7 19h2.1L20 9h-2.2l-2 6.8L13.1 9h-2.2l-2.7 6.8L6.2 9H4z" fill="currentColor"/>
-          </svg>
-        </div>
-        <button class="rail-item active" data-module="drivr" title="Drivr — Pilotes & Périphériques" aria-label="Drivr">
-          <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M19 9h3M19 15h3M2 9h3M2 15h3"/></svg>
-        </button>
-        <button class="rail-item" data-module="apps" title="Apps — Gestionnaire winget" aria-label="Apps">
-          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-        </button>
-        <button class="rail-item" data-module="cleaner" title="Clean — Stockage & Nettoyage" aria-label="Clean">
-          <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>
-        </button>
-        <button class="rail-item" data-module="startup" title="Boot — Démarrage & Services" aria-label="Boot">
-          <svg viewBox="0 0 24 24"><path d="M12 2v9M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>
-        </button>
-        <button class="rail-item" data-module="network" title="Réseau — DNS, Ports & Latence" aria-label="Réseau">
-          <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="5"/><rect x="16" y="17" width="6" height="5"/><rect x="2" y="17" width="6" height="5"/><path d="M5 17v-5h14v5M12 7v5"/></svg>
-        </button>
+  <div class="window-frame">
+    <!-- Barre de titre desktop intégrée (32px) -->
+    <header class="titlebar" data-tauri-drag-region>
+      <div class="titlebar-left" data-tauri-drag-region>
+        <span class="titlebar-brand">WERK</span>
+        <span class="titlebar-ver mono">v0.3.0</span>
+        <span class="titlebar-sep"></span>
+        <span class="titlebar-ctx" id="titlebarCtx" data-tauri-drag-region>Drivr · Pilotes &amp; Périphériques</span>
       </div>
-
-      <div class="rail-bottom">
-        <button class="rail-item" id="btnSettings" title="Paramètres" aria-label="Paramètres">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </button>
-        <div class="watch-indicator" title="Surveillance active (Hot-Plug USB / PnP)" aria-label="Surveillance active">
-          <span class="dot dot-ok"></span>
+      <div class="titlebar-right">
+        <button type="button" class="priv-pill" id="btnPrivilege" title="Niveau de privilège (cliquer pour relancer en Administrateur)">USER</button>
+        <div class="win-controls" aria-label="Contrôles fenêtre">
+          <button type="button" class="win-btn" id="winMin" title="Réduire" aria-label="Réduire">—</button>
+          <button type="button" class="win-btn" id="winMax" title="Agrandir" aria-label="Agrandir">□</button>
+          <button type="button" class="win-btn win-close" id="winClose" title="Fermer" aria-label="Fermer">×</button>
         </div>
       </div>
-    </aside>
+    </header>
 
-    <!-- 2. Sous-sidebar contextuelle (190px) -->
-    <nav class="subnav" aria-label="Filtres et catégories">
-      <div class="subnav-header">
-        <span class="subnav-title" id="subnavTitle">DRIVR</span>
-        <span class="subnav-mode" id="modeTag">SIM</span>
-      </div>
-      <div class="subnav-body" id="subnavBody"></div>
-      <div class="subnav-footer">
-        <span class="dot dot-ok"></span>
-        <span>Surveillance active</span>
-      </div>
-    </nav>
+    <div class="shell" id="appShell">
+      <!-- 1. Rail d'icônes fixe (52px) -->
+      <aside class="rail" aria-label="Navigation principale">
+        <div class="rail-top">
+          <div class="brand-mark" title="Werk v0.3" aria-label="Werk">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path d="M3 5h18v2H3z" fill="currentColor" opacity="0.9"/>
+              <path d="M4 9l3.2 10h2.1L12 11.8 14.7 19h2.1L20 9h-2.2l-2 6.8L13.1 9h-2.2l-2.7 6.8L6.2 9H4z" fill="currentColor"/>
+            </svg>
+          </div>
+          <button class="rail-item active" data-module="drivr" data-tip="Drivr · 1" aria-label="Drivr">
+            <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M19 9h3M19 15h3M2 9h3M2 15h3"/></svg>
+          </button>
+          <button class="rail-item" data-module="apps" data-tip="Apps · 2" aria-label="Apps">
+            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          </button>
+          <button class="rail-item" data-module="cleaner" data-tip="Clean · 3" aria-label="Clean">
+            <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>
+          </button>
+          <button class="rail-item" data-module="startup" data-tip="Boot · 4" aria-label="Boot">
+            <svg viewBox="0 0 24 24"><path d="M12 2v9M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>
+          </button>
+          <button class="rail-item" data-module="network" data-tip="Réseau · 5" aria-label="Réseau">
+            <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="5"/><rect x="16" y="17" width="6" height="5"/><rect x="2" y="17" width="6" height="5"/><path d="M5 17v-5h14v5M12 7v5"/></svg>
+          </button>
+          <button class="rail-item" data-module="audit" data-tip="Journal · 6" aria-label="Journal d'opérations">
+            <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+          </button>
+        </div>
 
-    <!-- 3. Liste centrale dense (Flex) -->
-    <main class="center">
-      <header class="topbar">
-        <div class="topbar-left">
-          <div class="search-wrap">
-            <input type="text" id="globalSearch" class="search-input" placeholder="Filtrer la liste…" autocomplete="off" />
-            <button type="button" class="kbd-btn" id="openCmdPalette" title="Palette de commandes (Ctrl+K)">Ctrl+K</button>
+        <div class="rail-bottom">
+          <button class="rail-item" id="btnSettings" data-tip="Paramètres" aria-label="Paramètres">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+          <div class="watch-indicator" title="Surveillance active (Hot-Plug USB / PnP)" aria-label="Surveillance active">
+            <span class="dot dot-ok"></span>
           </div>
         </div>
-        <div class="topbar-actions" id="topbarActions"></div>
-      </header>
-      <div class="scan-track" aria-hidden="true"><div class="scan-fill" id="scanFill"></div></div>
+      </aside>
 
-      <div class="context-bar" id="contextBar"></div>
+      <!-- 2. Sous-sidebar contextuelle (redimensionnable, défaut 190px) -->
+      <nav class="subnav" aria-label="Filtres et catégories">
+        <div class="subnav-header">
+          <span class="subnav-title" id="subnavTitle">DRIVR</span>
+          <span class="subnav-mode" id="modeTag">SIM</span>
+        </div>
+        <div class="subnav-body" id="subnavBody"></div>
+        <div class="subnav-meta">
+          <span class="mono" id="lastScanTime">Scan —</span>
+          <span class="mono" id="subnavPriv">USER</span>
+        </div>
+        <div class="subnav-footer">
+          <span class="dot dot-ok"></span>
+          <span>Surveillance active</span>
+        </div>
+      </nav>
 
-      <div class="list-scroll" id="listScroll">
-        <table class="data-table">
-          <thead id="tableHead"></thead>
-          <tbody id="tableBody"></tbody>
-        </table>
-      </div>
-    </main>
+      <!-- Poignée de redimensionnement Subnav -->
+      <div class="resizer" id="resizerSubnav" title="Glisser pour redimensionner (double-clic : défaut)"></div>
 
-    <!-- 4. Panneau Inspecteur fixe à droite (340px) -->
-    <aside class="inspector" aria-label="Inspecteur technique">
-      <div class="inspector-head">
-        <span class="inspector-label">INSPECTEUR</span>
-        <span class="mono-id" id="inspectorTag">—</span>
-      </div>
-      <div class="inspector-content" id="inspectorContent"></div>
-    </aside>
+      <!-- 3. Liste centrale dense (Flex) -->
+      <main class="center">
+        <header class="topbar">
+          <div class="topbar-left">
+            <div class="search-wrap">
+              <input type="text" id="globalSearch" class="search-input" placeholder="Filtrer la liste… (/)" autocomplete="off" />
+              <button type="button" class="kbd-btn" id="openCmdPalette" title="Palette de commandes (Ctrl+K)">Ctrl+K</button>
+            </div>
+          </div>
+          <div class="topbar-actions" id="topbarActions"></div>
+        </header>
+        <div class="scan-track" aria-hidden="true"><div class="scan-fill" id="scanFill"></div></div>
+
+        <div class="context-bar" id="contextBar"></div>
+
+        <div class="list-scroll" id="listScroll">
+          <table class="data-table">
+            <thead id="tableHead"></thead>
+            <tbody id="tableBody"></tbody>
+          </table>
+        </div>
+
+        <div class="selection-bar" id="selectionBar" hidden></div>
+      </main>
+
+      <!-- Poignée de redimensionnement Inspecteur -->
+      <div class="resizer" id="resizerInspector" title="Glisser pour redimensionner (double-clic : défaut)"></div>
+
+      <!-- 4. Panneau Inspecteur fixe à droite (redimensionnable, défaut 340px) -->
+      <aside class="inspector" aria-label="Inspecteur technique">
+        <div class="inspector-head">
+          <span class="inspector-label">INSPECTEUR</span>
+          <span class="mono-id" id="inspectorTag">—</span>
+        </div>
+        <div class="inspector-content" id="inspectorContent"></div>
+      </aside>
+    </div>
   </div>
 
   <!-- 5. Palette de commandes globale (Ctrl+K) -->
@@ -118,7 +153,7 @@
             <svg viewBox="0 0 24 24" width="15" height="15"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
           </button>
         </div>
-        <p class="field-help">Stockée localement dans le navigateur/webview. Jamais transmise hors API Google.</p>
+        <p class="field-help">Stockée localement dans la session. Jamais transmise hors API Google.</p>
       </div>
 
       <div class="field">
@@ -134,6 +169,12 @@
         <label class="field-label" for="backupDirInput">Dossier de backup .inf</label>
         <input type="text" id="backupDirInput" class="text-input mono" value="C:\WerkBackups\drivers" />
         <p class="field-help">Export automatique via <code>pnputil /export-driver</code> avant toute mise à jour pilote.</p>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="devDirsInput">Dossiers projets (Clean)</label>
+        <input type="text" id="devDirsInput" class="text-input mono" placeholder="C:\Projects; D:\Dev" />
+        <p class="field-help">Séparés par <code>;</code> pour scanner les dossiers <code>node_modules</code> et <code>target</code>.</p>
       </div>
 
       <div class="drawer-actions">
@@ -156,7 +197,7 @@
     </div>
   </div>
 
-  <!-- Toasts empilés sobres en bas à droite -->
+  <!-- Toasts empilés sobres -->
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
   <script type="module" src="./app.js"></script>

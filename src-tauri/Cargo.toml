@@ -1,6 +1,6 @@
 [package]
 name = "werk"
-version = "0.2.0"
+version = "0.3.0"
 description = "Werk — Industrial Windows multi-tools utility (Drivr, Apps, Clean, Boot, Réseau)"
 edition = "2021"
 

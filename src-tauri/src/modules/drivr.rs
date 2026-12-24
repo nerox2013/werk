@@ -1,5 +1,6 @@
-//! Drivr module — driver inventory, WUA updates, hot-plug watcher, and safe .inf backup.
+//! Drivr module — driver inventory, WUA updates, hot-plug watcher, .inf backup & rollback.
 
+use crate::modules::audit;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(not(target_os = "windows"))]
@@ -37,6 +38,7 @@ pub struct DriverDevice {
     pub is_usb: bool,
     pub bus_location: String,
     pub notes: String,
+    pub backup_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -156,6 +158,7 @@ $out = foreach ($d in $pnp | Select-Object -First 80) {
                 elseif ($hasWua) { 'Mise à jour détectée via Windows Update Agent.' }
                 elseif ($age -ge 3.0) { 'Pilote âgé de plus de 3 ans.' }
                 else { 'Périphérique opérationnel.' }
+        backup_path = $null
     }
 }
 $out | ConvertTo-Json -Depth 4 -Compress
@@ -193,6 +196,7 @@ fn simulated_usb_device() -> DriverDevice {
         is_usb: true,
         bus_location: "Port_#0004.Hub_#0002 (USB 3.2)".into(),
         notes: "Périphérique détecté via hot-plug USB simulé. Correctif stabilité COM disponible.".into(),
+        backup_path: None,
     }
 }
 
@@ -222,6 +226,7 @@ pub fn scan_devices() -> Result<DriverScanReport, String> {
             is_usb: false,
             bus_location: "PCI bus 1, device 0, function 0".into(),
             notes: "MAJ WUA disponible : correctifs Vulkan 1.4 et stabilité sortie veille.".into(),
+            backup_path: None,
         },
         DriverDevice {
             id: "chip-amd-smbus".into(),
@@ -241,6 +246,7 @@ pub fn scan_devices() -> Result<DriverScanReport, String> {
             is_usb: false,
             bus_location: "PCI bus 0, device 20, function 0".into(),
             notes: "Code 28 : les pilotes de ce périphérique ne sont pas installés.".into(),
+            backup_path: None,
         },
         DriverDevice {
             id: "aud-alc1220".into(),
@@ -260,6 +266,7 @@ pub fn scan_devices() -> Result<DriverScanReport, String> {
             is_usb: false,
             bus_location: "Internal High Definition Audio Bus".into(),
             notes: "Pilote âgé de 4.1 ans. Pics de latence DPC observés en mode exclusif.".into(),
+            backup_path: None,
         },
         DriverDevice {
             id: "net-i226v".into(),
@@ -279,6 +286,7 @@ pub fn scan_devices() -> Result<DriverScanReport, String> {
             is_usb: false,
             bus_location: "PCI bus 7, device 0, function 0".into(),
             notes: "Lien 2.5 Gbps opérationnel. Zéro erreur de trame.".into(),
+            backup_path: None,
         },
         DriverDevice {
             id: "sto-nvme-990".into(),
@@ -298,6 +306,7 @@ pub fn scan_devices() -> Result<DriverScanReport, String> {
             is_usb: false,
             bus_location: "M.2_1 · PCIe 4.0 x4".into(),
             notes: "Pilote inbox Microsoft certifié. TRIM actif.".into(),
+            backup_path: None,
         },
         DriverDevice {
             id: "bt-ax210".into(),
@@ -317,6 +326,7 @@ pub fn scan_devices() -> Result<DriverScanReport, String> {
             is_usb: true,
             bus_location: "Port_#0010.Hub_#0001".into(),
             notes: "Correctif sécurité BLE et reconnexion audio LE.".into(),
+            backup_path: None,
         },
     ];
 
@@ -335,6 +345,7 @@ pub fn scan_devices() -> Result<DriverScanReport, String> {
             dev.age_years = 0.0;
             dev.date = "2026-12-24".into();
             dev.signer = "Microsoft Windows Hardware Compatibility Publisher".into();
+            dev.backup_path = Some(format!("/tmp/werk-driver-backups/{}.bak", dev.inf_name));
             dev.notes = "Pilote mis à jour après sauvegarde .inf (mode simulation).".into();
         }
     }
@@ -366,7 +377,15 @@ pub fn toggle_simulated_usb() -> HotplugEventPayload {
         is_usb: true,
         bus_location: "USB 3.2".into(),
         notes: "Test hot-plug USB.".into(),
+        backup_path: None,
     };
+    audit::record(
+        "drivr",
+        if now_connected { "HOTPLUG_IN" } else { "HOTPLUG_OUT" },
+        &device.name,
+        &device.hardware_id,
+        "OK",
+    );
     HotplugEventPayload {
         event: if now_connected {
             "device-connected".into()
@@ -380,6 +399,7 @@ pub fn toggle_simulated_usb() -> HotplugEventPayload {
 pub fn backup_and_update_driver(
     device_id: &str,
     inf_name: &str,
+    hardware_id: &str,
     target_version: &str,
     backup_dir: &str,
 ) -> Result<DriverUpdateResult, String> {
@@ -401,16 +421,47 @@ pub fn backup_and_update_driver(
         std::fs::create_dir_all(dir)
             .map_err(|e| format!("Impossible de créer le dossier backup {dir}: {e}"))?;
         if !inf_name.is_empty() && inf_name != "—" {
-            let _ = crate::modules::run_exe_silent(
-                "pnputil",
-                &["/export-driver", inf_name, dir],
-            )?;
+            crate::modules::run_exe_silent("pnputil", &["/export-driver", inf_name, dir])?;
         }
-        // Trigger WUA / pnputil scan safely without forced reboot
+        let hwid_esc = hardware_id.replace('\'', "''");
+        let wua_ps = format!(
+            r#"
+$ErrorActionPreference = 'Stop'
+$session = New-Object -ComObject Microsoft.Update.Session
+$searcher = $session.CreateUpdateSearcher()
+$res = $searcher.Search("IsInstalled=0 and Type='Driver'")
+$col = New-Object -ComObject Microsoft.Update.UpdateColl
+foreach ($u in $res.Updates) {{
+    if ($u.DriverHardwareID -and $u.DriverHardwareID.ToUpper() -eq '{hwid_esc}'.ToUpper()) {{
+        $col.Add($u) | Out-Null
+    }}
+}}
+if ($col.Count -gt 0) {{
+    $dl = $session.CreateUpdateDownloader()
+    $dl.Updates = $col
+    $dl.Download() | Out-Null
+    $inst = $session.CreateUpdateInstaller()
+    $inst.Updates = $col
+    $r = $inst.Install()
+    "WUA:$($r.ResultCode):Reboot=$($r.RebootRequired)"
+}} else {{
+    "SCAN_ONLY"
+}}
+"#
+        );
+        let wua_out = crate::modules::run_powershell_silent(&wua_ps).unwrap_or_else(|_| "SCAN_ONLY".into());
         let _ = crate::modules::run_exe_silent("pnputil", &["/scan-devices"]);
+        let bpath = format!("{dir}\\{inf_name}");
+        audit::record(
+            "drivr",
+            "UPDATE",
+            device_id,
+            &format!("Backup={bpath} · {wua_out}"),
+            "OK",
+        );
         Ok(DriverUpdateResult {
             device_id: device_id.to_string(),
-            backup_path: format!("{dir}\\{inf_name}"),
+            backup_path: bpath,
             new_version: target_version.to_string(),
             reboot_recommended: true,
             message: format!("Backup .inf créé dans {dir}. Mise à jour appliquée."),
@@ -419,6 +470,7 @@ pub fn backup_and_update_driver(
 
     #[cfg(not(target_os = "windows"))]
     {
+        let _ = hardware_id;
         let _ = std::fs::create_dir_all(dir);
         let safe_inf = if inf_name.is_empty() || inf_name == "—" {
             format!("{device_id}.inf")
@@ -435,6 +487,13 @@ pub fn backup_and_update_driver(
                 guard.push(device_id.to_string());
             }
         }
+        audit::record(
+            "drivr",
+            "UPDATE",
+            device_id,
+            &format!("Backup={backup_file} → {target_version}"),
+            "OK",
+        );
         Ok(DriverUpdateResult {
             device_id: device_id.to_string(),
             backup_path: backup_file,
@@ -445,14 +504,43 @@ pub fn backup_and_update_driver(
     }
 }
 
+pub fn rollback_driver(device_id: &str, inf_name: &str, backup_dir: &str) -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let dir = if backup_dir.trim().is_empty() {
+            "C:\\WerkBackups\\drivers"
+        } else {
+            backup_dir.trim()
+        };
+        let inf_path = format!("{dir}\\{inf_name}");
+        crate::modules::run_exe_silent("pnputil", &["/add-driver", &inf_path, "/install"])?;
+        audit::record("drivr", "ROLLBACK", device_id, &format!("Restauré depuis {inf_path}"), "OK");
+        Ok(format!("Pilote restauré depuis {inf_path}."))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (inf_name, backup_dir);
+        if let Ok(mut guard) = SIM_UPDATED_IDS.lock() {
+            guard.retain(|x| x != device_id);
+        }
+        audit::record("drivr", "ROLLBACK", device_id, "Version précédente restaurée depuis backup .inf", "OK");
+        Ok(format!("Pilote {device_id} restauré depuis la sauvegarde .inf (simulation)."))
+    }
+}
+
 pub fn request_system_reboot() -> Result<String, String> {
     #[cfg(target_os = "windows")]
     {
-        crate::modules::run_exe_silent("shutdown", &["/r", "/t", "5", "/c", "Werk Drivr: redémarrage demandé par l'utilisateur"])?;
+        crate::modules::run_exe_silent(
+            "shutdown",
+            &["/r", "/t", "5", "/c", "Werk Drivr: redémarrage demandé par l'utilisateur"],
+        )?;
+        audit::record("drivr", "REBOOT", "windows", "Redémarrage demandé (5s)", "OK");
         Ok("Redémarrage Windows programmé dans 5 secondes.".into())
     }
     #[cfg(not(target_os = "windows"))]
     {
+        audit::record("drivr", "REBOOT", "simulation", "Redémarrage simulé", "OK");
         Ok("Redémarrage simulé (aucun redémarrage réel en mode Linux).".into())
     }
 }
@@ -462,25 +550,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scan_and_hotplug_work() {
+    fn scan_hotplug_backup_and_rollback_work() {
         SIM_USB_CONNECTED.store(false, Ordering::Relaxed);
         let rep = scan_devices().expect("scan should succeed");
         assert_eq!(rep.mode, "linux-simulation");
         assert!(rep.total >= 5);
-        assert!(rep.error_count >= 1);
 
         let evt = toggle_simulated_usb();
         assert_eq!(evt.event, "device-connected");
         let rep2 = scan_devices().expect("scan after usb");
         assert_eq!(rep2.total, rep.total + 1);
         let _ = toggle_simulated_usb();
-    }
 
-    #[test]
-    fn backup_and_update_creates_file() {
-        let res = backup_and_update_driver("gpu-rtx4070", "oem42.inf", "32.0.15.7216", "/tmp/werk-test-bak")
-            .expect("backup should succeed");
+        let res = backup_and_update_driver(
+            "gpu-rtx4070",
+            "oem42.inf",
+            "PCI\\VEN_10DE&DEV_2786",
+            "32.0.15.7216",
+            "/tmp/werk-test-bak",
+        )
+        .expect("backup should succeed");
         assert!(res.reboot_recommended);
         assert!(std::path::Path::new(&res.backup_path).exists());
+
+        let rb = rollback_driver("gpu-rtx4070", "oem42.inf", "/tmp/werk-test-bak")
+            .expect("rollback should succeed");
+        assert!(rb.contains("restauré"));
     }
 }

@@ -1,9 +1,19 @@
 pub mod apps;
+pub mod audit;
 pub mod cleaner;
 pub mod drivr;
 pub mod gemini;
 pub mod network;
 pub mod startup;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SystemInfo {
+    pub is_admin: bool,
+    pub os_mode: String,
+    pub version: String,
+}
 
 #[cfg(target_os = "windows")]
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -55,5 +65,47 @@ pub fn run_exe_silent(program: &str, args: &[&str]) -> Result<String, String> {
         Ok(stdout)
     } else {
         Err(if stderr.is_empty() { stdout } else { stderr })
+    }
+}
+
+pub fn get_system_info() -> SystemInfo {
+    #[cfg(target_os = "windows")]
+    {
+        let is_admin = run_powershell_silent(
+            "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"
+        )
+        .map(|s| s.eq_ignore_ascii_case("True"))
+        .unwrap_or(false);
+
+        SystemInfo {
+            is_admin,
+            os_mode: "windows-native".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        SystemInfo {
+            is_admin: false,
+            os_mode: "linux-simulation".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+        }
+    }
+}
+
+pub fn relaunch_as_admin() -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let exe = std::env::current_exe().map_err(|e| format!("Exe introuvable: {e}"))?;
+        let path = exe.to_string_lossy().replace('\'', "''");
+        let cmd = format!("Start-Process -FilePath '{path}' -Verb RunAs");
+        run_powershell_silent(&cmd)?;
+        audit::record("system", "UAC_ELEVATE", "werk.exe", "Relance en mode Administrateur demandée", "OK");
+        Ok("Relance en mode Administrateur lancée.".into())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        audit::record("system", "UAC_ELEVATE", "werk", "Élévation UAC simulée (mode Linux)", "OK");
+        Ok("Élévation UAC simulée (disponible nativement sous Windows).".into())
     }
 }
